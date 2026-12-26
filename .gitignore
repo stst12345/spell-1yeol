@@ -1,0 +1,8 @@
+tests/_out/
+__pycache__/
+*.pyc
+local.db
+.dev.vars
+.DS_Store
+node_modules/
+screenshots/

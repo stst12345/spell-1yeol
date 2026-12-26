@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="[[HTML_LANG]]">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>[[TITLE]]</title>
+  <meta name="description" content="[[DESC]]">
+  <link rel="canonical" href="[[CANONICAL]]">
+  <meta name="robots" content="index, follow">
+  <meta name="google-adsense-account" content="ca-pub-3132562341790872">
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3132562341790872" crossorigin="anonymous"></script>
+  <meta name="theme-color" content="#f7f1e3">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="[[BRAND]]">
+  <meta property="og:locale" content="[[OG_LOCALE]]">
+  <meta property="og:title" content="[[TITLE]]">
+  <meta property="og:description" content="[[DESC]]">
+  <meta property="og:url" content="[[CANONICAL]]">
+  <meta property="og:image" content="https://spell.1yeol.com/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="[[TITLE]]">
+  <meta name="twitter:description" content="[[DESC]]">
+  <meta name="twitter:image" content="https://spell.1yeol.com/og-image.png">
+  [[HREFLANG]]
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  [[PREFS_SCRIPT]]
+  <script>window.SPELL_LANG = "[[LANG]]"; window.SPELL_BANK_SIZE = [[BANK_SIZE]]; window.SPELL_PAGE_PATH = "[[PAGE_PATH]]"; window.SPELL_SITE_URL = "https://spell.1yeol.com[[PAGE_PATH]]";</script>
+  <script type="application/ld+json">[[JSONLD]]</script>
+  <script src="/i18n.js" defer></script>
+  <script src="/questions.[[LANG]].js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body data-lang="[[LANG]]" data-screen="home">
+  <a class="skip-link" href="#home-screen">[[T:skipToGame]]</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="[[PAGE_PATH]]"><span class="brand-mark" aria-hidden="true">✏️</span><span class="brand-text">[[BRAND]]</span></a>
+      <nav class="lang-switch" aria-label="Language">
+      [[LANG_LINKS]]
+      </nav>
+      <button type="button" id="auth-btn" class="auth-btn">[[T:authButtonOut]]</button>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <section class="hero">
+      <h1>[[H1]]</h1>
+      <p class="lead">[[LEAD]]</p>
+      <p class="hero-meta">[[HERO_META]]</p>
+    </section>
+
+    <!-- 상단 광고 예약 영역 (홈에서만 표시 · 퀴즈 중 숨김) -->
+    <aside class="ad-wrap ad-top" data-spell-ad="top" aria-label="[[T:adLabel]]">
+      <span class="ad-label">[[T:adLabel]]</span>
+      <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-3132562341790872" data-ad-slot="2917016641" data-ad-format="auto" data-full-width-responsive="true" data-spell-ad-unit="top"></ins>
+    </aside>
+
+    <section id="home-screen" class="screen">
+      <div class="goal-card" id="goal-card">
+        <div class="goal-main">
+          <div class="goal-row">
+            <span class="goal-title">[[T:dailyGoalTitle]]</span>
+            <span class="goal-count" id="goal-count">0 / 10</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-label="[[T:dailyGoalTitle]]" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" id="goal-progress"><div class="progress-fill" id="goal-fill"></div></div>
+          <p class="goal-done" id="goal-done" hidden>[[T:dailyGoalDone]]</p>
+        </div>
+        <div class="goal-stats">
+          <div class="mini-stat"><span class="mini-label">[[T:streakLabel]]</span><strong id="streak-value">🔥 0</strong></div>
+          <div class="mini-stat"><span class="mini-label">[[T:levelLabel]]</span><strong id="level-value">Lv.1 · 0 XP</strong></div>
+        </div>
+      </div>
+
+      <div class="section-head home-head">
+        <h2>[[T:modesTitle]]</h2>
+        <span class="review-pill" id="home-review-pill" hidden></span>
+      </div>
+      <p class="review-note" id="review-priority-note" hidden>[[T:reviewPriorityNote]]</p>
+      <div class="mode-grid">
+        <button type="button" class="mode-card mode-speed" id="mode-speed" data-mode="speed">
+          <span class="mode-title">[[T:modeSpeedTitle]]</span>
+          <span class="mode-desc">[[T:modeSpeedDesc]]</span>
+          <span class="mode-best" id="best-speed"></span>
+        </button>
+        <button type="button" class="mode-card mode-survival" id="mode-survival" data-mode="survival">
+          <span class="mode-title">[[T:modeSurvivalTitle]]</span>
+          <span class="mode-desc">[[T:modeSurvivalDesc]]</span>
+          <span class="mode-best" id="best-survival"></span>
+        </button>
+        <button type="button" class="mode-card mode-review" id="mode-review" data-mode="review">
+          <span class="mode-badge" id="review-badge" hidden></span>
+          <span class="mode-title">[[T:modeReviewTitle]]</span>
+          <span class="mode-desc" id="mode-review-desc">[[T:modeReviewDesc]]</span>
+          <span class="mode-best" id="best-review"></span>
+        </button>
+      </div>
+
+      <section class="lb-card" id="leaderboard" aria-labelledby="lb-title">
+        <div class="lb-head">
+          <h2 id="lb-title">[[T:leaderboardTitle]]</h2>
+          <div class="lb-tabs" role="tablist" aria-label="[[T:leaderboardTitle]]">
+            <button type="button" class="lb-tab active" data-lb-mode="speed" role="tab" aria-selected="true">[[T:lbModeSpeed]]</button>
+            <button type="button" class="lb-tab" data-lb-mode="survival" role="tab" aria-selected="false">[[T:lbModeSurvival]]</button>
+          </div>
+          <div class="lb-tabs period-tabs">
+            <button type="button" class="lb-period active" data-lb-period="all">[[T:lbAll]]</button>
+            <button type="button" class="lb-period" data-lb-period="today">[[T:lbToday]]</button>
+          </div>
+        </div>
+        <ol id="lb-list" class="lb-list" aria-live="polite"></ol>
+        <p class="lb-empty" id="lb-empty" hidden>[[T:lbEmpty]]</p>
+        <p class="lb-meta" id="lb-meta"></p>
+      </section>
+    </section>
+
+    <section id="game-screen" class="screen" hidden aria-live="polite">
+      <div class="game-top">
+        <div class="game-chip" id="game-mode-label"></div>
+        <div class="game-score">[[T:gameScore]] <strong id="game-score">0</strong></div>
+        <button type="button" id="btn-quit" class="btn-ghost btn-sm">[[T:gameQuit]]</button>
+      </div>
+      <div class="game-meta">
+        <span id="game-progress">1 / 10</span>
+        <span id="game-streak-wrap">[[T:gameStreak]] <strong id="game-streak">0</strong></span>
+        <span id="game-timer-label">[[T:gameTimeLeft]] <strong id="game-timer">10.0</strong>s</span>
+      </div>
+      <div class="timer-track" id="timer-track"><div class="timer-fill" id="timer-fill"></div></div>
+      <div class="question-card" id="question-card">
+        <div class="q-head">
+          <span class="q-category" id="q-category"></span>
+          <button type="button" class="speak-btn" id="btn-speak-prompt" aria-label="[[T:speakPrompt]]" title="[[T:speakPrompt]]">🔊</button>
+        </div>
+        <p class="q-instruction" id="q-instruction">[[T:chooseCorrect]]</p>
+        <p class="q-sentence" id="q-sentence"></p>
+        <p class="q-sub" id="q-sub" hidden></p>
+        <div class="options" id="options"></div>
+        <div class="feedback" id="feedback" hidden>
+          <p class="feedback-title" id="feedback-title"></p>
+          <p class="feedback-answer" id="feedback-answer"></p>
+          <p class="feedback-rom" id="feedback-rom" hidden></p>
+          <p class="feedback-tip" id="feedback-tip"></p>
+          <button type="button" class="speak-btn" id="btn-speak-answer" aria-label="[[T:speakSentence]]" title="[[T:speakSentence]]">🔊</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="result-screen" class="screen" hidden>
+      <div class="result-card">
+        <p class="result-mode" id="result-mode"></p>
+        <div class="result-hero">
+          <div class="grade-badge" id="grade-badge" data-grade="good"><span id="grade-name"></span></div>
+          <p class="result-score"><strong id="result-score">0</strong><span id="result-score-unit"></span></p>
+          <p class="result-grade-desc" id="grade-desc"></p>
+        </div>
+        <div class="result-stats">
+          <div class="rstat"><span>[[T:resCorrect]]</span><strong id="result-correct">0</strong></div>
+          <div class="rstat"><span>[[T:resAccuracy]]</span><strong id="result-accuracy">0%</strong></div>
+          <div class="rstat"><span>[[T:resBestStreak]]</span><strong id="result-streak">0</strong></div>
+        </div>
+        <canvas id="result-canvas" width="1080" height="1350" hidden></canvas>
+        <div class="result-actions">
+          <button type="button" id="btn-png" class="btn-primary">[[T:btnPng]]</button>
+          <button type="button" id="btn-copy" class="btn-ghost">[[T:btnCopy]]</button>
+          <span class="copy-msg" id="copy-msg" aria-live="polite"></span>
+        </div>
+        <div class="register-box" id="register-box" hidden>
+          <h3>[[T:registerTitle]]</h3>
+          <form id="register-form" autocomplete="off" novalidate>
+            <label class="sr-only" for="register-nickname">[[T:nicknameLabel]]</label>
+            <input id="register-nickname" type="text" maxlength="12" placeholder="[[T:nicknamePh]]" autocomplete="off" required>
+            <input id="register-website" type="text" name="website" tabindex="-1" autocomplete="off" class="hp-field" aria-hidden="true">
+            <button type="submit" id="btn-register" class="btn-primary">[[T:btnRegister]]</button>
+          </form>
+          <p class="register-msg" id="register-msg" aria-live="polite"></p>
+        </div>
+        <p class="register-note" id="register-note" hidden></p>
+        <div class="result-actions secondary">
+          <button type="button" id="btn-retry" class="btn-primary">[[T:btnRetry]]</button>
+          <button type="button" id="btn-review-wrong" class="btn-ghost" hidden></button>
+          <button type="button" id="btn-home" class="btn-ghost">[[T:btnHome]]</button>
+        </div>
+      </div>
+      <!-- 결과 화면 중간 광고 (퀴즈 선택 버튼과 분리된 안전 영역) -->
+      <aside class="ad-wrap ad-mid" data-spell-ad="mid" aria-label="[[T:adLabel]]">
+        <span class="ad-label">[[T:adLabel]]</span>
+        <ins class="adsbygoogle" style="display:block; text-align:center;" data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="ca-pub-3132562341790872" data-ad-slot="8907709921" data-spell-ad-unit="mid"></ins>
+      </aside>
+      <section class="lb-card lb-result" aria-labelledby="lb-result-title">
+        <div class="lb-head">
+          <h2 id="lb-result-title">[[T:leaderboardTitle]]</h2>
+        </div>
+        <ol id="lb-list-result" class="lb-list"></ol>
+        <p class="lb-empty" id="lb-empty-result" hidden>[[T:lbEmpty]]</p>
+      </section>
+    </section>
+
+    <div id="info-sections">
+      <section class="dict-section" id="dict">
+        <div class="section-head">
+          <h2>[[DICT_HEADING]]</h2>
+          <span class="dict-count" id="dict-count"></span>
+        </div>
+        <p class="dict-lead">[[DICT_LEAD]]</p>
+        <div class="dict-tools">
+          <label class="sr-only" for="dict-search">[[T:dictSearchLabel]]</label>
+          <input id="dict-search" type="search" placeholder="[[T:dictSearchPh]]" maxlength="40" autocomplete="off">
+          <button type="button" id="dict-clear" class="btn-ghost btn-sm" hidden>[[T:dictClear]]</button>
+        </div>
+        <div class="dict-list" id="dict-list">
+[[DICT_HTML]]
+        </div>
+        <p class="dict-empty" id="dict-empty" hidden>[[T:dictEmpty]]</p>
+      </section>
+
+      <aside class="ad-wrap ad-bottom" data-spell-ad="bottom" aria-label="[[T:adLabel]]">
+        <span class="ad-label">[[T:adLabel]]</span>
+        <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-3132562341790872" data-ad-slot="7935565724" data-ad-format="auto" data-full-width-responsive="true" data-spell-ad-unit="bottom"></ins>
+      </aside>
+
+      <section class="faq" id="faq">
+        <h2>[[FAQ_HEADING]]</h2>
+[[FAQ_HTML]]
+      </section>
+
+      <section class="suggest-card" id="suggest">
+        <h2>[[T:suggestTitle]]</h2>
+        <p>[[T:suggestLead]]</p>
+        <form id="suggest-form" autocomplete="off" novalidate>
+          <label for="suggest-kind">[[T:suggestKind]]</label>
+          <select id="suggest-kind" name="kind">
+            <option value="question">[[T:kindQuestion]]</option>
+            <option value="typo">[[T:kindTypo]]</option>
+            <option value="idea">[[T:kindIdea]]</option>
+          </select>
+          <label for="suggest-body">[[T:suggestBodyLabel]]</label>
+          <textarea id="suggest-body" name="body" rows="3" maxlength="500" placeholder="[[T:suggestPh]]" required></textarea>
+          <input id="suggest-website" type="text" name="website" tabindex="-1" autocomplete="off" class="hp-field" aria-hidden="true">
+          <button type="submit" id="suggest-submit" class="btn-primary">[[T:suggestSubmit]]</button>
+          <p class="suggest-msg" id="suggest-msg" aria-live="polite"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+[[FOOTER_HTML]]
+  </footer>
+
+  <div class="modal-backdrop" id="auth-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <button type="button" class="modal-close" data-close-modal="auth-modal" aria-label="[[T:authClose]]">✕</button>
+      <h2 id="auth-title">[[T:authTitle]]</h2>
+      <p class="modal-lead">[[T:authLead]]</p>
+      <form id="auth-form" autocomplete="off" novalidate>
+        <label for="auth-nickname">[[T:authNickname]]</label>
+        <input id="auth-nickname" type="text" maxlength="12" placeholder="[[T:nicknamePh]]" autocomplete="nickname" required>
+        <label for="auth-pin">[[T:authPin]]</label>
+        <input id="auth-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••" required>
+        <input id="auth-website" type="text" name="website" tabindex="-1" autocomplete="off" class="hp-field" aria-hidden="true">
+        <button type="submit" id="auth-submit" class="btn-primary">[[T:authSubmit]]</button>
+        <p class="form-msg" id="auth-msg" role="alert"></p>
+      </form>
+      <p class="modal-note">[[T:authNote]]</p>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="dash-modal" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="dash-title">
+      <button type="button" class="modal-close" data-close-modal="dash-modal" aria-label="[[T:dashClose]]">✕</button>
+      <div class="dash-head">
+        <div>
+          <h2 id="dash-title">[[T:dashTitle]]</h2>
+          <p class="dash-user"><strong id="dash-nickname"></strong> · <span id="dash-level"></span></p>
+        </div>
+        <button type="button" id="btn-logout" class="btn-ghost btn-sm">[[T:dashLogout]]</button>
+      </div>
+      <div class="dash-xp">
+        <div class="progress-track"><div class="progress-fill" id="dash-xp-fill"></div></div>
+        <p id="dash-xp-text"></p>
+      </div>
+      <div class="dash-stats">
+        <div class="dstat"><span>[[T:statTodayGoal]]</span><strong id="dash-today">0 / 10</strong></div>
+        <div class="dstat"><span>[[T:statStreak]]</span><strong id="dash-streak">🔥 0</strong></div>
+        <div class="dstat"><span>[[T:statMastered]]</span><strong id="dash-mastered">0</strong></div>
+        <div class="dstat"><span>[[T:statAccuracy]]</span><strong id="dash-accuracy">0%</strong></div>
+        <div class="dstat"><span>[[T:statStudyDays]]</span><strong id="dash-studydays">0</strong></div>
+        <div class="dstat"><span>[[T:statTotal]]</span><strong id="dash-total">0</strong></div>
+      </div>
+      <h3>[[T:dashModesTitle]]</h3>
+      <ul class="dash-modes" id="dash-modes"></ul>
+      <div class="dash-section">
+        <div class="dash-section-head">
+          <h3>[[T:dashWrongTitle]] <span class="count-pill" id="dash-wrong-count">0</span></h3>
+          <button type="button" id="dash-review-btn" class="btn-primary btn-sm" hidden></button>
+        </div>
+        <ul class="wrong-list" id="dash-wrong-list"></ul>
+        <p class="empty-note" id="dash-wrong-empty" hidden>[[T:dashWrongEmpty]]</p>
+      </div>
+      <div class="dash-section">
+        <div class="dash-section-head">
+          <h3>[[T:dashLearnedTitle]] <span class="count-pill" id="dash-learned-count">0</span></h3>
+        </div>
+        <ul class="learned-list" id="dash-learned-list"></ul>
+        <p class="empty-note" id="dash-learned-empty" hidden>[[T:dashLearnedEmpty]]</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

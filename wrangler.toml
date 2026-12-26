@@ -1,0 +1,19 @@
+name = "spell-1yeol"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+# Cloudflare D1 바인딩 — 무료 플랜 D1 10개 한도 때문에 공용 kw-analyzer-db 안에
+# sp_ 접두어 전용 테이블로 분리 저장한다(기존 kw_·wf_·tr_·sj_·med_ 와 충돌 없음).
+[[d1_databases]]
+binding = "DB"
+database_name = "kw-analyzer-db"
+database_id = "8a6e999e-562d-4610-a96b-cf30a855a3e4"
+
+[vars]
+# 1시간당 IP 해시 기준 한도 (매크로·도배 방지)
+RATE_LIMIT_PER_HOUR = "60"       # POST /api/scores
+SUGGEST_RATE_PER_HOUR = "10"     # POST /api/suggestions
+PROGRESS_RATE_PER_HOUR = "240"   # POST /api/progress/sync
+LOGIN_MAX_FAILS = "10"           # 15분 내 PIN 실패 허용 횟수
+LOGIN_FAIL_WINDOW_SEC = "900"
+# SP_SESSION_SECRET 는 Pages secret(secret_text)으로 넣는다. 없으면 로컬 폴백 비밀값 사용(개발용).
