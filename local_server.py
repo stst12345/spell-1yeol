@@ -612,7 +612,7 @@ class Api:
         if path == "/api/leaderboard":
             if method != "GET":
                 return self._err(405, "method_not_allowed", "허용되지 않는 요청 방식이에요.")
-            mode = q1(query, "mode").strip().lower()
+            mode = (q1(query, "mode") or "speed").strip().lower() or "speed"
             if mode not in SCORE_MODES:
                 return self._err(400, "validation", "게임 모드가 올바르지 않아요.", {"fields": {"mode": "게임 모드가 올바르지 않아요."}})
             lang = (q1(query, "lang") or "ko").strip().lower()

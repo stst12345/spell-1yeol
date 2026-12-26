@@ -43,10 +43,11 @@
 - 세 페이지 모두 정적 HTML에 **해설 사전 전체(100/100/50)** 를 렌더링 → `"되 돼 차이"`, `"며칠 몇일"`, `"어떡해 어떻게"`, `"receive vs recieve"`, `"Korean spelling quiz"`, `"Learn Korean quiz"`, `"Korean vocabulary test for beginners"` 등 롱테일 검색 유입.
 - `title`·`meta description`·canonical·`hreflang`(ko/en/x-default)·OG/Twitter 카드·`og-image.png`(1200×630)·`sitemap.xml`(`/`, `/en/`, `/ko-learn/`, `/privacy`)·`robots.txt`·`ads.txt`·`404.html`·`_headers`·`privacy.html`.
 - JSON-LD: `WebApplication` + `Quiz`(numberOfQuestions) + `FAQPage`.
-- **애드센스 3슬롯 플레이스홀더**(`data-spell-ad="top|mid|bottom"`, `ADSENSE_ENABLED=false`, CLS 방지 예약 높이):
-  - `top` = 홈 상단(헤더 아래) · `mid` = 결과 화면(결과 카드 아래) · `bottom` = 해설 사전 아래.
+- **애드센스 3슬롯 활성화 완료**(`data-spell-ad="top|mid|bottom"`, `ADSENSE_ENABLED=true`, 2026-12-26):
+  - `top` = 홈 상단(헤더 아래) `spell_상단_디스플레이` **2917016641** · `mid` = 결과 화면 `spell_중간_인아티클` **8907709921**(in-article) · `bottom` = 해설 사전 아래 `spell_하단_디스플레이` **7935565724**.
   - **퀴즈 선택 버튼 사이·근처에는 광고 0개** — `body[data-screen="game"] .ad-wrap { display:none !important }`, 게임 중에는 사전/하단 광고 영역도 숨김.
-  - 활성화 절차: 애드센스에서 새 슬롯 3개 발급 → `functions/api/[[path]].js`·`local_server.py`의 `ADSENSE_ENABLED/ADSENSE_SLOTS`와 `public/app.js`의 `ADSENSE` 상수에 슬롯 ID 반영 → 템플릿 `<ins data-ad-slot>` 채우고 `adsbygoogle.js` 로더 추가 → `python3 tools/build.py`.
+  - `mid` 인아티클은 결과 화면이 열릴 때 DOM에 붙여 `push({})`한다(app.js `setupAds`/`revealMidAd`). `data-ad-status="unfilled"` 인 광고 자리는 CSS로 접는다.
+  - 슬롯 변경 절차: 애드센스에서 새 슬롯 발급 → `functions/api/[[path]].js`·`local_server.py`의 `ADSENSE_SLOTS`와 `public/app.js`의 `ADSENSE` 상수, `tools/index.template.html`의 `<ins data-ad-slot>` 수정 → `python3 tools/build.py`.
 - 자연 연결: 푸터에 `hub.1yeol.com`·`text.1yeol.com`·`play.1yeol.com` 및 언어 간 상호 링크.
 
 ### 문제 제보하기
@@ -96,7 +97,7 @@ work/spell-1yeol/
 |---|---|---|
 | GET | `/api/health` | `{ok, db, runtime}` |
 | GET | `/api/config` | 사이트·애드센스(비활성)·언어·문제 수·모드·랭킹/닉네임 규칙·레이트리밋 |
-| GET | `/api/leaderboard?mode=speed|survival&lang=ko|en|ko-learn&period=all|today` | TOP 10 + count/topScore/tenthScore |
+| GET | `/api/leaderboard?mode=speed|survival&lang=ko|en|ko-learn&period=all|today` (mode 생략 시 speed) | TOP 10 + count/topScore/tenthScore |
 | POST | `/api/scores` | `{mode, lang, score, correct, streak, nickname?, website?}` → 201; 검증 실패 400, 레이트 429 |
 | POST | `/api/suggestions` | `{lang, kind, body, website?}` → 201; 길이/링크/연락처/비속어 400, 레이트 429 |
 | POST | `/api/auth/login` | `{nickname, pin, lang?, website?}` → 200 `{authenticated, created, user}` + `Set-Cookie: sp_session`; PIN 불일치 401, 잠금 429 |
@@ -152,7 +153,7 @@ LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu python3 tests/test_ui.
 4. Pages secret: `SP_SESSION_SECRET` 에 임의의 긴 랜덤 문자열 등록(없으면 개발용 폴백 사용). 필요 시 `[vars]` 값 조정.
 5. 커스텀 도메인 `spell.1yeol.com` 연결 + DNS CNAME `spell` → `spell-1yeol.pages.dev`.
 6. 라이브 확인: `/api/health` `{db:"ok"}` · `/api/config` · `/`·`/en/`·`/ko-learn/` 200·SSL · sitemap 제출 · 서치콘솔 색인 요청.
-7. 애드센스 슬롯 3개 발급 후 `ADSENSE_ENABLED=true` + 슬롯 ID 반영(위 절차).
+7. 애드센스 슬롯 3개 발급 후 `ADSENSE_ENABLED=true` + 슬롯 ID 반영 완료(2026-12-26).
 8. 홍보 후속(이 작업 범위 밖): `hub.1yeol.com` 사이트 목록에 `spell.1yeol.com` 카드 추가, 소개 글 초안, Threads 링크 필요 시 반영.
 
 ## 보안·개인정보 메모

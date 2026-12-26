@@ -163,6 +163,9 @@ def test_scores_and_leaderboard(httpd, base, db):
     eq("lb empty status", st, 200)
     eq("lb empty entries", d["entries"], [])
     eq("lb empty count", d["count"], 0)
+    st, d, _ = c.get("/api/leaderboard?lang=ko")
+    eq("lb default mode status", st, 200)
+    eq("lb default mode is speed", d["mode"], "speed")
     for q, name in (("?mode=review&lang=ko", "mode review invalid"), ("?mode=speed&lang=fr", "lang invalid"),
                     ("?mode=speed&lang=ko&period=week", "period invalid")):
         st, d, _ = c.get("/api/leaderboard" + q)

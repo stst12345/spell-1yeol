@@ -448,7 +448,7 @@ async function handleGet(request, env, url, path, cookies, clientIp) {
     });
   }
   if (path === '/api/leaderboard') {
-    const mode = (url.searchParams.get('mode') || '').trim().toLowerCase();
+    const mode = (url.searchParams.get('mode') || 'speed').trim().toLowerCase() || 'speed';
     if (!SCORE_MODES.includes(mode)) return jsonError(400, 'validation', '게임 모드가 올바르지 않아요.', { fields: { mode: '게임 모드가 올바르지 않아요.' } });
     const lang = (url.searchParams.get('lang') || 'ko').trim().toLowerCase();
     if (!LANG_KEYS.includes(lang)) return jsonError(400, 'validation', '언어가 올바르지 않아요.', { fields: { lang: '언어가 올바르지 않아요.' } });
