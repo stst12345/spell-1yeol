@@ -9,7 +9,7 @@ const ADSENSE_CLIENT = 'ca-pub-3132562341790872';
 const ADSENSE_ENABLED = true;
 const ADSENSE_SLOTS = { top: '2917016641', mid: '8907709921', bottom: '7935565724' };
 
-const LANGS = { ko: { prefix: 'ko', count: 100 }, en: { prefix: 'en', count: 100 }, 'ko-learn': { prefix: 'kl', count: 50 } };
+const LANGS = { ko: { prefix: 'ko', count: 115 }, en: { prefix: 'en', count: 115 }, 'ko-learn': { prefix: 'kl', count: 60 } };
 const LANG_KEYS = Object.keys(LANGS);
 const SCORE_MODES = ['speed', 'survival'];
 const MODES_ALL = ['speed', 'survival', 'review'];

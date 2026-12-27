@@ -4,9 +4,9 @@
 
 | 페이지 | 경로 | 내용 |
 |---|---|---|
-| 🇰🇷 한국어 | `/` | 맞춤법 100문항 (국립국어원 한글 맞춤법·표준어 규정 기준) · 헷갈리는 맞춤법 100선 해설 사전 |
-| 🇬🇧 English | `/en/` | English Spelling Quiz 100문항 (혼동 어휘 50 + 자주 틀리는 철자 50) · Study Guide |
-| 🌏 Learn Korean | `/ko-learn/` | 외국인용 한국어 50문항 (영어 UI · 로마자 표기 · 영어 뜻/번역 · 쉬운 영어 팁) · Korean Spelling & Phrase Guide |
+| 🇰🇷 한국어 | `/` | 맞춤법 115문항 (국립국어원 한글 맞춤법·표준어 규정 기준) · 헷갈리는 맞춤법 115선 해설 사전 |
+| 🇬🇧 English | `/en/` | English Spelling Quiz 115문항 (혼동 어휘 58 + 자주 틀리는 철자 57) · Study Guide |
+| 🌏 Learn Korean | `/ko-learn/` | 외국인용 한국어 60문항 (영어 UI · 로마자 표기 · 영어 뜻/번역 · 쉬운 영어 팁) · Korean Spelling & Phrase Guide |
 
 상단 **`한국어 | English | Learn Korean`** 전환 · 브라우저 언어 자동 감지(`/` 진입 시 영어 브라우저 → `/en/`) · `localStorage.spell_lang` 저장.
 
@@ -40,7 +40,7 @@
 - **결과 PNG 카드** (`<canvas>` 1080×1350 → `spell-result-<lang>-<score>.png`) · **링크 복사**(`navigator.clipboard` + fallback).
 
 ### SEO · 수익화
-- 세 페이지 모두 정적 HTML에 **해설 사전 전체(100/100/50)** 를 렌더링 → `"되 돼 차이"`, `"며칠 몇일"`, `"어떡해 어떻게"`, `"receive vs recieve"`, `"Korean spelling quiz"`, `"Learn Korean quiz"`, `"Korean vocabulary test for beginners"` 등 롱테일 검색 유입.
+- 세 페이지 모두 정적 HTML에 **해설 사전 전체(115/115/60)** 를 렌더링 → `"되 돼 차이"`, `"며칠 몇일"`, `"어떡해 어떻게"`, `"receive vs recieve"`, `"Korean spelling quiz"`, `"Learn Korean quiz"`, `"Korean vocabulary test for beginners"` 등 롱테일 검색 유입.
 - `title`·`meta description`·canonical·`hreflang`(ko/en/x-default)·OG/Twitter 카드·`og-image.png`(1200×630)·`sitemap.xml`(`/`, `/en/`, `/ko-learn/`, `/privacy`)·`robots.txt`·`ads.txt`·`404.html`·`_headers`·`privacy.html`.
 - JSON-LD: `WebApplication` + `Quiz`(numberOfQuestions) + `FAQPage`.
 - **애드센스 3슬롯 활성화 완료**(`data-spell-ad="top|mid|bottom"`, `ADSENSE_ENABLED=true`, 2026-12-26):
@@ -63,7 +63,7 @@ work/spell-1yeol/
 ├─ migrations/0001_init.sql      # sp_ 테이블 7개 (scores·rate_events·suggestions·users·progress·mode_stats·study_days)
 ├─ local_server.py               # 로컬 서버: 같은 /api 계약(SQLite) + public/ 정적 서빙
 ├─ functions/api/[[path]].js     # Cloudflare Pages Functions API (D1 · Web Crypto)
-├─ data/questions_{ko,en,ko_learn}.json   # 빌드 산출 문제 은행 (100 / 100 / 50)
+├─ data/questions_{ko,en,ko_learn}.json   # 빌드 산출 문제 은행 (115 / 115 / 60)
 ├─ tools/
 │  ├─ source_ko.py · source_en.py · source_kolearn.py   # 문제 원본(단일 원본)
 │  ├─ i18n_src.py                # ko / en / ko-learn UI 문자열
@@ -83,9 +83,9 @@ work/spell-1yeol/
 
 ## 문제 은행
 
-- **ko 100문항** — `tools/source_ko.py`. 1:1로 정답이 하나뿐인 문항만(복수 표준어·문맥상 둘 다 가능한 문항 제외). `되/돼`, `안/않`, `웬/왠`, `던지/든지`, `어떡해/어떻게`, `바래/바라`, `금세/금새`, `설렘/설레임`, `며칠/몇일`, `결제/결재`, `맞히다/맞추다`, `가르치다/가리키다`, `늘이다/늘리다`, `오랜만/오랫만`, `치르다/치루다`, `로서/로써`, `일절/일체`, `지양/지향`, `-이/-히` 부사, 표준어 표기(떡볶이·찌개·납작·헷갈리다 등), 띄어쓰기(할 수·수밖에·더 이상) 포함.
-- **en 100문항** — `tools/source_en.py`. 흔히 혼동하는 50쌍(affect/effect, their/there, its/it's, complement/compliment, stationery/stationary 등) + 자주 틀리는 철자 50개(definitely, separate, receive, necessary, accommodate 등).
-- **ko-learn 50문항** — `tools/source_kolearn.py`. 영어 UI. 인사·존댓말(안녕하세요, 감사합니다, 주세요…), 동사 어미(먹어요, 있어요, 했어요, 앉으세요…), ㅂ/르/ㅡ 불규칙(매워요, 더워요, 배고파요, 목말라요…), 조사·띄어쓰기(는/은, 을/를, 할 수, 세 개, 첫 번째), 기초 어휘(떡볶이, 닭갈비). 모든 문항에 `romanization`(국어의 로마자 표기법) · `romanizationFull` · `meaning` · `translation` · 영어 `tip`/`explain` 포함.
+- **ko 115문항** — `tools/source_ko.py`. 1:1로 정답이 하나뿐인 문항만(복수 표준어·문맥상 둘 다 가능한 문항 제외). `되/돼`, `안/않`, `웬/왠`, `던지/든지`, `어떡해/어떻게`, `바래/바라`, `금세/금새`, `설렘/설레임`, `며칠/몇일`, `결제/결재`, `맞히다/맞추다`, `가르치다/가리키다`, `늘이다/늘리다`, `오랜만/오랫만`, `치르다/치루다`, `로서/로써`, `일절/일체`, `지양/지향`, `-이/-히` 부사, 표준어 표기(떡볶이·찌개·납작·헷갈리다 등), 띄어쓰기(할 수·수밖에·더 이상) 포함.
+- **en 115문항** — `tools/source_en.py`. 흔히 혼동하는 58쌍(affect/effect, their/there, its/it's, complement/compliment, stationery/stationary 등) + 자주 틀리는 철자 57개(definitely, separate, receive, necessary, accommodate 등).
+- **ko-learn 60문항** — `tools/source_kolearn.py`. 영어 UI. 인사·존댓말(안녕하세요, 감사합니다, 주세요…), 동사 어미(먹어요, 있어요, 했어요, 앉으세요…), ㅂ/르/ㅡ 불규칙(매워요, 더워요, 배고파요, 목말라요…), 조사·띄어쓰기(는/은, 을/를, 할 수, 세 개, 첫 번째), 기초 어휘(떡볶이, 닭갈비). 모든 문항에 `romanization`(국어의 로마자 표기법) · `romanizationFull` · `meaning` · `translation` · 영어 `tip`/`explain` 포함.
 - 각 문항: `id` · `key`(사전 앵커) · `title` · `category` · `sentence`(빈칸 `___`) · `options`(2개) · `answer`(0|1, 앞/뒤 절반에 번갈아 배치) · `tip`(1줄) · `explain`(해설).
 - **수정 절차**: `tools/source_*.py` 수정 → `python3 tools/build.py` → `python3 tests/test_core.py` (중복 id/key/title/문장/보기쌍, 정답 위치 균형, 정답 단어 빈칸 밖 노출, 로마자/뜻 누락을 자동 검증).
 

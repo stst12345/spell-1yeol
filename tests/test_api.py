@@ -116,7 +116,7 @@ def test_basic(httpd, base, db):
     st, d, _ = c.get("/api/config")
     eq("config status", st, 200)
     eq("config languages", d["languages"], ["ko", "en", "ko-learn"])
-    eq("config counts", d["questionCounts"], {"ko": 100, "en": 100, "ko-learn": 50})
+    eq("config counts", d["questionCounts"], {"ko": 115, "en": 115, "ko-learn": 60})
     eq("config adsense enabled", d["adsense"]["enabled"], True)
     eq("config adsense slots keys", sorted(d["adsense"]["slots"].keys()), ["bottom", "mid", "top"])
     eq("config adsense slots ids", d["adsense"]["slots"], {"top": "2917016641", "mid": "8907709921", "bottom": "7935565724"})
@@ -186,7 +186,7 @@ def test_scores_and_leaderboard(httpd, base, db):
         ({"mode": "survival", "lang": "ko", "score": 500, "correct": 5, "streak": 4}, "streak"),
         ({"mode": "survival", "lang": "ko", "score": 1600, "correct": 10, "streak": 10}, "score"),
         ({"mode": "survival", "lang": "ko", "score": 50, "correct": 1, "streak": 1}, "score"),
-        ({"mode": "survival", "lang": "ko-learn", "score": 100, "correct": 51, "streak": 51}, "correct"),
+        ({"mode": "survival", "lang": "ko-learn", "score": 100, "correct": 61, "streak": 61}, "correct"),
         ({"mode": "speed", "lang": "ko", "score": True, "correct": 1, "streak": 1}, "score"),
     ]
     for body, field in bad_cases:
@@ -434,7 +434,7 @@ def test_auth_and_progress():
         eq("summary dailyGoal", s["dailyGoal"], 10)
         eq("summary streakDays", s["streakDays"], 1)
         eq("summary studyDays", s["studyDays"], 1)
-        eq("summary totalQuestions", s["totalQuestions"], 100)
+        eq("summary totalQuestions", s["totalQuestions"], 115)
         qs = {q["questionId"]: q for q in d["questions"]}
         eq("ko-001 wrongCount", qs["ko-001"]["wrongCount"], 1)
         eq("ko-001 mastered false", qs["ko-001"]["mastered"], False)
@@ -449,10 +449,10 @@ def test_auth_and_progress():
         # 다른 언어는 분리
         st, d_en, _ = c.get("/api/progress?lang=en")
         eq("progress en empty", d_en["summary"]["studied"], 0)
-        eq("progress en totalQuestions", d_en["summary"]["totalQuestions"], 100)
+        eq("progress en totalQuestions", d_en["summary"]["totalQuestions"], 115)
         st, d_kl, _ = c.get("/api/progress?lang=ko-learn")
         eq("progress ko-learn empty", d_kl["summary"]["studied"], 0)
-        eq("progress ko-learn totalQuestions", d_kl["summary"]["totalQuestions"], 50)
+        eq("progress ko-learn totalQuestions", d_kl["summary"]["totalQuestions"], 60)
 
         # 리뷰에서 맞히면 즉시 마스터 → 오답 목록에서 제거
         st, d, _ = c.post("/api/progress/sync", {"lang": "ko", "answers": [{"questionId": "ko-001", "correct": True, "mode": "review"}]})

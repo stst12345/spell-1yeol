@@ -1398,5 +1398,215 @@
   "answer": 1,
   "tip": "recommend has double m: re-comm-end.",
   "explain": "“Recommend” has a double “m”: re-c-o-m-m-e-n-d."
+ },
+ {
+  "id": "en-101",
+  "key": "adapt-vs-adopt",
+  "title": "adapt vs adopt",
+  "category": "Commonly confused",
+  "sentence": "It can take time to ___ to a new school.",
+  "options": [
+   "adapt",
+   "adopt"
+  ],
+  "answer": 0,
+  "tip": "adapt = adjust; adopt = take as your own.",
+  "explain": "“Adapt” means to adjust or get used to something: adapt to a new school. “Adopt” means to take something as your own (adopt a plan, adopt a pet)."
+ },
+ {
+  "id": "en-102",
+  "key": "bored-vs-board",
+  "title": "bored vs board",
+  "category": "Commonly confused",
+  "sentence": "I was ___ during the long lecture.",
+  "options": [
+   "board",
+   "bored"
+  ],
+  "answer": 1,
+  "tip": "bored = tired of something; board = a flat piece of wood.",
+  "explain": "“Bored” describes feeling tired and uninterested. “Board” is a noun meaning a flat piece of wood or a group of directors, and a verb meaning to get on a plane or ship."
+ },
+ {
+  "id": "en-103",
+  "key": "dairy-vs-diary",
+  "title": "dairy vs diary",
+  "category": "Commonly confused",
+  "sentence": "She writes in her ___ every night before bed.",
+  "options": [
+   "diary",
+   "dairy"
+  ],
+  "answer": 0,
+  "tip": "diary = a daily journal; dairy = milk products.",
+  "explain": "A “diary” is a book where you write about your day. “Dairy” refers to milk and milk products, like cheese and butter."
+ },
+ {
+  "id": "en-104",
+  "key": "fewer-vs-less",
+  "title": "fewer vs less",
+  "category": "Commonly confused",
+  "sentence": "There are ___ apples in the basket than yesterday.",
+  "options": [
+   "less",
+   "fewer"
+  ],
+  "answer": 1,
+  "tip": "fewer for countable things; less for amounts.",
+  "explain": "Use “fewer” with things you can count (fewer apples, fewer people). Use “less” with uncountable amounts (less water, less time)."
+ },
+ {
+  "id": "en-105",
+  "key": "passed-vs-past",
+  "title": "passed vs past",
+  "category": "Commonly confused",
+  "sentence": "She ___ the driving test on her first try.",
+  "options": [
+   "passed",
+   "past"
+  ],
+  "answer": 0,
+  "tip": "passed = verb (went by); past = time before now.",
+  "explain": "“Passed” is the past tense of the verb “pass”: she passed the test. “Past” can be a noun, adjective or preposition: in the past, the past week."
+ },
+ {
+  "id": "en-106",
+  "key": "quiet-vs-quite",
+  "title": "quiet vs quite",
+  "category": "Commonly confused",
+  "sentence": "Please be ___ in the library.",
+  "options": [
+   "quite",
+   "quiet"
+  ],
+  "answer": 1,
+  "tip": "quiet = silent (q-u-i-e-t); quite = fairly (q-u-i-t-e).",
+  "explain": "“Quiet” means little or no noise. “Quite” is an adverb meaning fairly or very: quite good. Watch the last two letters."
+ },
+ {
+  "id": "en-107",
+  "key": "role-vs-roll",
+  "title": "role vs roll",
+  "category": "Commonly confused",
+  "sentence": "She played a key ___ in the project.",
+  "options": [
+   "role",
+   "roll"
+  ],
+  "answer": 0,
+  "tip": "role = a part or job; roll = bread or to turn.",
+  "explain": "“Role” means the character or function someone has (a key role in the project). “Roll” is a piece of bread or the act of turning over."
+ },
+ {
+  "id": "en-108",
+  "key": "threw-vs-through",
+  "title": "threw vs through",
+  "category": "Commonly confused",
+  "sentence": "He ___ the ball across the yard.",
+  "options": [
+   "through",
+   "threw"
+  ],
+  "answer": 1,
+  "tip": "threw = past of throw; through = from one side to the other.",
+  "explain": "“Threw” is the past tense of “throw” (he threw the ball). “Through” is a preposition meaning passing from one side to the other (walked through the door)."
+ },
+ {
+  "id": "en-109",
+  "key": "argument-vs-arguement",
+  "title": "argument vs arguement",
+  "category": "Common misspellings",
+  "sentence": "They had a heated ___ about politics.",
+  "options": [
+   "argument",
+   "arguement"
+  ],
+  "answer": 0,
+  "tip": "argument drops the e: argu-ment.",
+  "explain": "“Argument” is spelled a-r-g-u-m-e-n-t. The base word “argue” keeps its e, but the e is dropped before “-ment”."
+ },
+ {
+  "id": "en-110",
+  "key": "beautiful-vs-beatiful",
+  "title": "beautiful vs beatiful",
+  "category": "Common misspellings",
+  "sentence": "The sunset was absolutely ___.",
+  "options": [
+   "beatiful",
+   "beautiful"
+  ],
+  "answer": 1,
+  "tip": "beautiful = beauty + ful.",
+  "explain": "“Beautiful” is formed from “beauty” + “-ful”: b-e-a-u-t-i-f-u-l. Don’t drop the “u” after “a”."
+ },
+ {
+  "id": "en-111",
+  "key": "ceiling-vs-cieling",
+  "title": "ceiling vs cieling",
+  "category": "Common misspellings",
+  "sentence": "A fan hangs from the ___.",
+  "options": [
+   "ceiling",
+   "cieling"
+  ],
+  "answer": 0,
+  "tip": "ceiling = c-e-i-ling (e before i after c).",
+  "explain": "“Ceiling” follows the “i before e, except after c” rule: c-e-i-l-i-n-g."
+ },
+ {
+  "id": "en-112",
+  "key": "committed-vs-commited",
+  "title": "committed vs commited",
+  "category": "Common misspellings",
+  "sentence": "She is ___ to finishing the project on time.",
+  "options": [
+   "commited",
+   "committed"
+  ],
+  "answer": 1,
+  "tip": "committed has double m and double t.",
+  "explain": "“Committed” doubles both the “m” and the “t”: c-o-m-m-i-t-t-e-d. The final consonant doubles when “-ed” is added."
+ },
+ {
+  "id": "en-113",
+  "key": "environment-vs-enviroment",
+  "title": "environment vs enviroment",
+  "category": "Common misspellings",
+  "sentence": "We should protect the ___ for future generations.",
+  "options": [
+   "environment",
+   "enviroment"
+  ],
+  "answer": 0,
+  "tip": "environment = e-n-v-i-r-o-n-m-e-n-t.",
+  "explain": "“Environment” is spelled e-n-v-i-r-o-n-m-e-n-t — don’t forget the “n” after “o”."
+ },
+ {
+  "id": "en-114",
+  "key": "february-vs-febuary",
+  "title": "February vs Febuary",
+  "category": "Common misspellings",
+  "sentence": "My birthday is in ___.",
+  "options": [
+   "Febuary",
+   "February"
+  ],
+  "answer": 1,
+  "tip": "February = Feb-r-u-a-r-y.",
+  "explain": "“February” is spelled F-e-b-r-u-a-r-y — don’t forget the first “r” after “b”."
+ },
+ {
+  "id": "en-115",
+  "key": "grateful-vs-greatful",
+  "title": "grateful vs greatful",
+  "category": "Common misspellings",
+  "sentence": "I'm so ___ for your help.",
+  "options": [
+   "grateful",
+   "greatful"
+  ],
+  "answer": 0,
+  "tip": "grateful comes from grate, not great.",
+  "explain": "“Grateful” is spelled g-r-a-t-e-f-u-l: it comes from “grate” (as in “ingrate”), not from “great”."
  }
 ]

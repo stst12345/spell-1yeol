@@ -35,9 +35,9 @@ ADSENSE_ENABLED = True
 ADSENSE_SLOTS = {"top": "2917016641", "mid": "8907709921", "bottom": "7935565724"}
 
 LANGS = {
-    "ko": {"prefix": "ko", "count": 100},
-    "en": {"prefix": "en", "count": 100},
-    "ko-learn": {"prefix": "kl", "count": 50},
+    "ko": {"prefix": "ko", "count": 115},
+    "en": {"prefix": "en", "count": 115},
+    "ko-learn": {"prefix": "kl", "count": 60},
 }
 LANG_KEYS = list(LANGS.keys())
 SCORE_MODES = ["speed", "survival"]

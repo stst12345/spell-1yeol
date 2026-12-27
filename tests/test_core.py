@@ -78,13 +78,13 @@ def test_bank(lang, items, count, extra=()):
             check(f"{lang} {it['id']} romanizationFull ascii", all(ord(c) < 128 for c in it["romanizationFull"]))
             check(f"{lang} {it['id']} meaning english-ish", any("a" <= c.lower() <= "z" for c in it["meaning"]))
             check(f"{lang} {it['id']} translation english-ish", any("a" <= c.lower() <= "z" for c in it["translation"]))
-    check(f"{lang} answer balance {a0}/{a1}", a0 == a1 == count // 2, f"{a0}/{a1}")
+    check(f"{lang} answer balance {a0}/{a1}", abs(a0 - a1) <= 1 and a0 + a1 == count, f"{a0}/{a1}")
 
 
 def test_banks():
-    test_bank("ko", KO, 100)
-    test_bank("en", EN, 100)
-    test_bank("ko-learn", KL, 50, extra=("romanization", "meaning", "romanizationFull", "translation"))
+    test_bank("ko", KO, 115)
+    test_bank("en", EN, 115)
+    test_bank("ko-learn", KL, 60, extra=("romanization", "meaning", "romanizationFull", "translation"))
 
     # 대표 문항 존재 확인
     ko_titles = " ".join(it["title"] for it in KO)
@@ -152,9 +152,9 @@ def ld_graph(html):
 
 def test_pages():
     pages = {
-        "ko": (PUBLIC / "index.html", 'lang="ko"', 100),
-        "en": (PUBLIC / "en" / "index.html", 'lang="en"', 100),
-        "ko-learn": (PUBLIC / "ko-learn" / "index.html", 'lang="en"', 50),
+        "ko": (PUBLIC / "index.html", 'lang="ko"', 115),
+        "en": (PUBLIC / "en" / "index.html", 'lang="en"', 115),
+        "ko-learn": (PUBLIC / "ko-learn" / "index.html", 'lang="en"', 60),
     }
     for lang, (path, lang_attr, n) in pages.items():
         check(f"{lang} page exists", path.exists())
@@ -195,15 +195,15 @@ def test_pages():
         check(f"{lang} review badge", 'id="home-review-pill"' in html and 'id="review-badge"' in html)
 
     ko_html = (PUBLIC / "index.html").read_text(encoding="utf-8")
-    for term in ("되 돼 차이", "며칠 몇일", "어떡해 어떻게", "헷갈리는 맞춤법 100선"):
+    for term in ("되 돼 차이", "며칠 몇일", "어떡해 어떻게", "헷갈리는 맞춤법 115선"):
         check(f"ko SEO term {term}", term in ko_html)
     check("ko dict anchor doe", 'id="dict-doe-vs-dwae"' in ko_html)
-    eq("ko dict count via data-id", len(re.findall(r'data-id="ko-\d{3}"', ko_html)), 100)
+    eq("ko dict count via data-id", len(re.findall(r'data-id="ko-\d{3}"', ko_html)), 115)
 
     en_html = (PUBLIC / "en" / "index.html").read_text(encoding="utf-8")
     for term in ("English Spelling Quiz", "Commonly Confused", "receive vs recieve", "definitely vs definately"):
         check(f"en content {term}", term in en_html)
-    eq("en dict count via data-id", len(re.findall(r'data-id="en-\d{3}"', en_html)), 100)
+    eq("en dict count via data-id", len(re.findall(r'data-id="en-\d{3}"', en_html)), 115)
 
     kl_html = (PUBLIC / "ko-learn" / "index.html").read_text(encoding="utf-8")
     low = kl_html.lower()
@@ -211,7 +211,7 @@ def test_pages():
         check(f"ko-learn SEO keyword {term}", term in low)
     for term in ("romanization", "translation", "annyeonghaseyo", "gamsahamnida"):
         check(f"ko-learn content {term}", term in kl_html)
-    eq("ko-learn dict count via data-id", len(re.findall(r'data-id="kl-\d{3}"', kl_html)), 50)
+    eq("ko-learn dict count via data-id", len(re.findall(r'data-id="kl-\d{3}"', kl_html)), 60)
     check("ko-learn dict romanization shown", 'class="dict-sub"' in kl_html)
 
     # dict 검색 데이터(제목+보기+팁)가 들어 있다

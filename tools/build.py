@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """spell.1yeol.com 정적 산출물 빌더.
 
-입력: tools/source_ko.py (100) · tools/source_en.py (100) · tools/source_kolearn.py (50)
+입력: tools/source_ko.py (115) · tools/source_en.py (115) · tools/source_kolearn.py (60)
       tools/i18n_src.py · tools/index.template.html
 출력: data/questions_*.json · public/questions.*.js · public/i18n.js
       public/index.html · public/en/index.html · public/ko-learn/index.html
@@ -28,14 +28,14 @@ from i18n_src import I18N  # noqa: E402
 DATA = ROOT / "data"
 PUBLIC = ROOT / "public"
 SITE = "https://spell.1yeol.com"
-VERSION = "2026-12-26"
-LASTMOD = "2026-12-26"
+VERSION = "2026-12-27"
+LASTMOD = "2026-12-27"
 ADSENSE_CLIENT = "ca-pub-3132562341790872"
 
 LANGS = {
-    "ko": {"prefix": "ko", "title_suffix": "", "count": 100},
-    "en": {"prefix": "en", "title_suffix": "", "count": 100},
-    "ko-learn": {"prefix": "kl", "title_suffix": "", "count": 50},
+    "ko": {"prefix": "ko", "title_suffix": "", "count": 115},
+    "en": {"prefix": "en", "title_suffix": "", "count": 115},
+    "ko-learn": {"prefix": "kl", "title_suffix": "", "count": 60},
 }
 
 
@@ -114,7 +114,7 @@ def validate(lang: str, items: list[dict]) -> None:
         # 정답 단어가 빈칸 밖 문장에 이미 들어가 있으면 힌트가 되어 버리므로 금지
         sent_without_blank = it["sentence"].replace("___", "")
         assert it["options"][it["answer"]] not in sent_without_blank, f"{it['id']} answer appears outside blank"
-    assert ans0 == ans1, f"{lang}: answer balance {ans0}/{ans1}"
+    assert abs(ans0 - ans1) <= 1, f"{lang}: answer balance {ans0}/{ans1}"
 
 
 def dict_item_html(lang: str, it: dict) -> str:
@@ -155,13 +155,13 @@ PAGES = {
         "path": "/",
         "url": SITE + "/",
         "og_locale": "ko_KR",
-        "title": "맞춤법 맞추기 게임 — 헷갈리는 맞춤법 100선 퀴즈·해설 사전 | spell.1yeol.com",
-        "desc": "되/돼, 며칠/몇일, 어떡해/어떻게… 헷갈리는 한국어 맞춤법 100문항을 스피드·서바이벌·오답노트 3가지 모드로 푸는 무료 맞춤법 게임. 실시간 TOP 10 랭킹, 결과 카드 PNG 공유, 헷갈리는 맞춤법 100선 해설 사전까지.",
+        "title": "맞춤법 맞추기 게임 — 헷갈리는 맞춤법 115선 퀴즈·해설 사전 | spell.1yeol.com",
+        "desc": "되/돼, 며칠/몇일, 어떡해/어떻게… 헷갈리는 한국어 맞춤법 115문항을 스피드·서바이벌·오답노트 3가지 모드로 푸는 무료 맞춤법 게임. 실시간 TOP 10 랭킹, 결과 카드 PNG 공유, 헷갈리는 맞춤법 115선 해설 사전까지.",
         "h1": "맞춤법 맞추기 게임",
-        "lead": "되/돼, 며칠/몇일, 어떡해/어떻게 — 헷갈리는 맞춤법 100문항을 1분 만에 풀어 보세요. 점수 카드 공유, 실시간 TOP 10 랭킹, 헷갈리는 맞춤법 100선 해설 사전까지 무료!",
-        "hero_meta": "국립국어원 한글 맞춤법 기준 100문항 · 무료 · 가입 없이 바로 시작 · 오답노트 자동 저장 · 외국인용 Learn Korean 학습 모드",
-        "dict_heading": "헷갈리는 맞춤법 100선 해설 사전",
-        "dict_lead": "검색으로 바로 찾아보는 헷갈리는 맞춤법 100선. ‘되 돼 차이’, ‘며칠 몇일’, ‘어떡해 어떻게’처럼 자주 틀리는 표현을 예문·암기 팁과 함께 정리했어요. 헷갈릴 때마다 펼쳐 보세요.",
+        "lead": "되/돼, 며칠/몇일, 어떡해/어떻게 — 헷갈리는 맞춤법 115문항을 1분 만에 풀어 보세요. 점수 카드 공유, 실시간 TOP 10 랭킹, 헷갈리는 맞춤법 115선 해설 사전까지 무료!",
+        "hero_meta": "국립국어원 한글 맞춤법 기준 115문항 · 무료 · 가입 없이 바로 시작 · 오답노트 자동 저장 · 외국인용 Learn Korean 학습 모드",
+        "dict_heading": "헷갈리는 맞춤법 115선 해설 사전",
+        "dict_lead": "검색으로 바로 찾아보는 헷갈리는 맞춤법 115선. ‘되 돼 차이’, ‘며칠 몇일’, ‘어떡해 어떻게’처럼 자주 틀리는 표현을 예문·암기 팁과 함께 정리했어요. 헷갈릴 때마다 펼쳐 보세요.",
         "faq_heading": "자주 묻는 질문 (FAQ)",
         "faqs": [
             ("맞춤법 맞추기 게임은 무료인가요?",
@@ -175,11 +175,11 @@ PAGES = {
             ("TOP 10 랭킹은 어떻게 등록하나요?",
              "게임이 끝난 결과 화면에서 닉네임을 입력하고 ‘랭킹 등록’을 누르면 돼요. 한국어·영어·한국어 학습 랭킹은 언어별로 따로 집계됩니다."),
             ("외국인도 이 사이트로 한국어를 배울 수 있나요?",
-             "네! 상단에서 English를 고르면 영어 철자 퀴즈를, Learn Korean을 고르면 로마자 표기와 영어 해설이 붙은 한국어 기초 50문항을 풀 수 있어요."),
+             "네! 상단에서 English를 고르면 영어 철자 퀴즈를, Learn Korean을 고르면 로마자 표기와 영어 해설이 붙은 한국어 기초 60문항을 풀 수 있어요."),
         ],
         "footer": """
     <div class="wrap footer-inner">
-      <p><strong>맞춤법 맞추기</strong> — 헷갈리는 한국어 맞춤법 100문항 무료 퀴즈 · spell.1yeol.com</p>
+      <p><strong>맞춤법 맞추기</strong> — 헷갈리는 한국어 맞춤법 115문항 무료 퀴즈 · spell.1yeol.com</p>
       <ul class="footer-links">
         <li><a href="https://hub.1yeol.com/" target="_blank" rel="noopener">모두의 도구함 hub.1yeol.com</a></li>
         <li><a href="https://text.1yeol.com/" target="_blank" rel="noopener">글자수 세기 text.1yeol.com</a></li>
@@ -190,10 +190,10 @@ PAGES = {
       </ul>
       <p class="footer-note">© 2026 spell.1yeol.com · 문제 은행은 국립국어원 한글 맞춤법·표준어 규정을 기준으로 검수했습니다.</p>
     </div>""",
-        "quiz_about": ["한국어 맞춤법", "헷갈리는 맞춤법 100선"],
+        "quiz_about": ["한국어 맞춤법", "헷갈리는 맞춤법 115선"],
         "quiz_educational": "Korean orthography (Hangeul matchumbeop)",
         "features": ["스피드 10문제 타임어택", "서바이벌 무한 콤보", "오답노트 복습", "실시간 TOP 10 랭킹",
-                     "결과 카드 PNG 저장", "헷갈리는 맞춤법 100선 해설 사전", "닉네임+PIN 간편 로그인 학습 기록"],
+                     "결과 카드 PNG 저장", "헷갈리는 맞춤법 115선 해설 사전", "닉네임+PIN 간편 로그인 학습 기록"],
     },
     "en": {
         "html_lang": "en",
@@ -201,12 +201,12 @@ PAGES = {
         "url": SITE + "/en/",
         "og_locale": "en_US",
         "title": "English Spelling Quiz — 100 Commonly Confused & Misspelled Words | spell.1yeol.com",
-        "desc": "Test yourself on 100 commonly confused words and misspellings — definitely, separate, receive, affect/effect, their/there and more. Speed, Survival and Review modes, live Top 10, shareable result card and a 100-word spelling study guide.",
+        "desc": "Test yourself on 115 commonly confused words and misspellings — definitely, separate, receive, affect/effect, their/there and more. Speed, Survival and Review modes, live Top 10, shareable result card and a 115-word spelling study guide.",
         "h1": "English Spelling Quiz",
-        "lead": "Can you spell it? Test 100 commonly confused words and tricky spellings — definitely, separate, receive, their/there — in a fast 10-question Speed run or endless Survival mode. Share your score card and climb the live Top 10!",
-        "hero_meta": "100 standard spellings · Free, no sign-up required · Live Top 10 · Result card PNG · Study guide included",
+        "lead": "Can you spell it? Test 115 commonly confused words and tricky spellings — definitely, separate, receive, their/there — in a fast 10-question Speed run or endless Survival mode. Share your score card and climb the live Top 10!",
+        "hero_meta": "115 standard spellings · Free, no sign-up required · Live Top 10 · Result card PNG · Study guide included",
         "dict_heading": "100 Commonly Confused Words & Spellings — Study Guide",
-        "dict_lead": "Search the 100 tricky words from the quiz: affect vs effect, their vs there, definitely vs definately and more — each with an example sentence, a simple explanation and a one-line memory tip.",
+        "dict_lead": "Search the 115 tricky words from the quiz: affect vs effect, their vs there, definitely vs definately and more — each with an example sentence, a simple explanation and a one-line memory tip.",
         "faq_heading": "Frequently Asked Questions",
         "faqs": [
             ("Is this English spelling quiz free?",
@@ -224,7 +224,7 @@ PAGES = {
         ],
         "footer": """
     <div class="wrap footer-inner">
-      <p><strong>Spelling Quiz</strong> — 100 commonly confused English words &amp; tricky spellings · spell.1yeol.com</p>
+      <p><strong>Spelling Quiz</strong> — 115 commonly confused English words &amp; tricky spellings · spell.1yeol.com</p>
       <ul class="footer-links">
         <li><a href="/ko-learn/">Learn Korean — free Korean quiz for beginners</a></li>
         <li><a href="/">한국어 맞춤법 맞추기</a></li>
@@ -238,7 +238,7 @@ PAGES = {
         "quiz_about": ["English spelling", "Commonly confused words"],
         "quiz_educational": "English spelling and usage",
         "features": ["Speed 10-question run", "Survival endless streak", "Review mistakes", "Live Top 10 leaderboard",
-                     "Result card PNG download", "100-word English spelling study guide", "Nickname + PIN progress tracking"],
+                     "Result card PNG download", "115-word English spelling study guide", "Nickname + PIN progress tracking"],
     },
     "ko-learn": {
         "html_lang": "en",
@@ -246,16 +246,16 @@ PAGES = {
         "url": SITE + "/ko-learn/",
         "og_locale": "en_US",
         "title": "Learn Korean Quiz — Korean Spelling, Phrases & Vocabulary for Beginners | spell.1yeol.com",
-        "desc": "Learn Korean with a free Korean quiz for beginners: 50 essential Korean phrases, spelling and vocabulary questions with romanization, English meaning and easy tips. Covers 안녕하세요, 감사합니다, 주세요, 은/는 and more — a Korean spelling quiz, vocabulary test and pronunciation audio in one.",
+        "desc": "Learn Korean with a free Korean quiz for beginners: 60 essential Korean phrases, spelling and vocabulary questions with romanization, English meaning and easy tips. Covers 안녕하세요, 감사합니다, 주세요, 은/는 and more — a Korean spelling quiz, vocabulary test and pronunciation audio in one.",
         "h1": "Learn Korean Quiz — Spelling, Phrases &amp; Vocabulary for Beginners",
-        "lead": "New to Korean? Practise 50 everyday Korean words and phrases — 안녕하세요, 감사합니다, 주세요, 은/는 — with romanization, English meaning, free audio pronunciation and a one-line tip for every answer. A fun Korean spelling quiz and vocabulary test for beginners.",
-        "hero_meta": "50 beginner Korean questions · Romanization + English meaning · Free pronunciation audio · Live Top 10 · No sign-up",
+        "lead": "New to Korean? Practise 60 everyday Korean words and phrases — 안녕하세요, 감사합니다, 주세요, 은/는 — with romanization, English meaning, free audio pronunciation and a one-line tip for every answer. A fun Korean spelling quiz and vocabulary test for beginners.",
+        "hero_meta": "60 beginner Korean questions · Romanization + English meaning · Free pronunciation audio · Live Top 10 · No sign-up",
         "dict_heading": "Korean Spelling &amp; Phrase Guide — 50 Beginner Questions Explained",
         "dict_lead": "A free Korean study guide for beginners: every question from the Korean vocabulary test, with romanization, English meaning, a natural example sentence, translation and a simple tip. Search in Korean or romanization.",
         "faq_heading": "Frequently Asked Questions",
         "faqs": [
             ("What is the best free Korean quiz for beginners?",
-             "This Learn Korean quiz is built for beginners: 50 essential Korean phrases, spelling and vocabulary questions. Every answer comes with romanization, English meaning, a natural example sentence and a simple tip — all free, with no sign-up."),
+             "This Learn Korean quiz is built for beginners: 60 essential Korean phrases, spelling and vocabulary questions. Every answer comes with romanization, English meaning, a natural example sentence and a simple tip — all free, with no sign-up."),
             ("Does this Korean spelling quiz include romanization and English meanings?",
              "Yes. Every question in the Korean vocabulary test for beginners includes romanization, English meaning, a full-sentence romanization and an English translation, so you can learn even before you master Hangul."),
             ("Can I hear the Korean pronunciation?",
@@ -281,7 +281,7 @@ PAGES = {
     </div>""",
         "quiz_about": ["Korean language", "Korean spelling", "Korean vocabulary for beginners"],
         "quiz_educational": "Korean language for beginners (Hangeul, phrases, spelling)",
-        "features": ["50 beginner Korean questions", "Romanization and English meaning", "Free audio pronunciation",
+        "features": ["60 beginner Korean questions", "Romanization and English meaning", "Free audio pronunciation",
                      "Speed and Survival modes", "Review mistakes and mastered words", "Live Top 10 leaderboard",
                      "Nickname + PIN progress tracking"],
     },

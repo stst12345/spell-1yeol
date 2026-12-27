@@ -898,5 +898,185 @@
   "meaning": "spicy stir-fried chicken",
   "romanizationFull": "jeomsimeuro dakgalbireul meogeosseoyo.",
   "translation": "I ate dakgalbi for lunch."
+ },
+ {
+  "id": "kl-051",
+  "key": "eodiyeyo",
+  "title": "어디예요? (not 어디에요?)",
+  "category": "Greetings & politeness",
+  "sentence": "화장실이 ___?",
+  "options": [
+   "어디예요",
+   "어디에요"
+  ],
+  "answer": 0,
+  "tip": "어디 ends in a vowel, so use 예요, not 에요.",
+  "explain": "어디예요 is the polite form of 'where is it?'. 어디 has no final consonant, so it takes 예요 (어디예요), not 에요.",
+  "romanization": "eodiyeyo",
+  "meaning": "where is it?",
+  "romanizationFull": "hwajangsiri eodiyeyo?",
+  "translation": "Where is the restroom?"
+ },
+ {
+  "id": "kl-052",
+  "key": "eoseo-oseyo",
+  "title": "어서 오세요 (not 어서 오세여)",
+  "category": "Greetings & politeness",
+  "sentence": "___! 들어오세요.",
+  "options": [
+   "어서 오세여",
+   "어서 오세요"
+  ],
+  "answer": 1,
+  "tip": "어서 오세요 ends with 요, never 여.",
+  "explain": "어서 오세요 is the standard polite welcome. The ending is -세요, so write 오세요, not 오세여.",
+  "romanization": "eoseo oseyo",
+  "meaning": "Welcome / come on in",
+  "romanizationFull": "eoseo oseyo! deureooseyo.",
+  "translation": "Welcome! Please come in."
+ },
+ {
+  "id": "kl-053",
+  "key": "algesseumnida",
+  "title": "알겠습니다 (not 알겠슴니다)",
+  "category": "Greetings & politeness",
+  "sentence": "네, 잘 ___.",
+  "options": [
+   "알겠습니다",
+   "알겠슴니다"
+  ],
+  "answer": 0,
+  "tip": "알겠습니다 keeps the ㅅ before 습니다.",
+  "explain": "알겠습니다 is a polite way to say 'I understand.' It is spelled 알겠습니다 with ㅅ, not 알겠슴니다.",
+  "romanization": "algesseumnida",
+  "meaning": "I understand / OK",
+  "romanizationFull": "ne, jal algesseumnida.",
+  "translation": "Yes, I understand."
+ },
+ {
+  "id": "kl-054",
+  "key": "meokseumnida",
+  "title": "먹습니다 (not 먹슴니다)",
+  "category": "Verb endings",
+  "sentence": "매일 아침을 ___.",
+  "options": [
+   "먹슴니다",
+   "먹습니다"
+  ],
+  "answer": 1,
+  "tip": "When a verb stem ends in a consonant, add -습니다.",
+  "explain": "먹다 (to eat) has the stem 먹, which ends in ㄱ, so you add -습니다: 먹습니다. Never write 슴 in place of 습.",
+  "romanization": "meokseumnida",
+  "meaning": "eat (formal polite)",
+  "romanizationFull": "maeil achimeul meokseumnida.",
+  "translation": "I eat breakfast every day."
+ },
+ {
+  "id": "kl-055",
+  "key": "gamnida",
+  "title": "갑니다 (not 감니다)",
+  "category": "Verb endings",
+  "sentence": "지금 학교에 ___.",
+  "options": [
+   "갑니다",
+   "감니다"
+  ],
+  "answer": 0,
+  "tip": "갑니다 is spelled with ㅂ even though it sounds like 'gam'.",
+  "explain": "갑니다 comes from 가다 + -ㅂ니다: 가 + ㅂ니다 = 갑니다. It sounds like 'gamnida' but is written with ㅂ, not ㅁ.",
+  "romanization": "gamnida",
+  "meaning": "go (formal polite)",
+  "romanizationFull": "jigeum hakgyoe gamnida.",
+  "translation": "I am going to school now."
+ },
+ {
+  "id": "kl-056",
+  "key": "hamnida",
+  "title": "합니다 (not 함니다)",
+  "category": "Verb endings",
+  "sentence": "저녁마다 운동을 ___.",
+  "options": [
+   "함니다",
+   "합니다"
+  ],
+  "answer": 1,
+  "tip": "합니다 is spelled with ㅂ, not ㅁ.",
+  "explain": "합니다 comes from 하다 + -ㅂ니다: 하 + ㅂ니다 = 합니다. Even though it sounds like 'hamnida', it is written with ㅂ.",
+  "romanization": "hamnida",
+  "meaning": "do (formal polite)",
+  "romanizationFull": "jeonyeongmada undongeul hamnida.",
+  "translation": "I exercise every evening."
+ },
+ {
+  "id": "kl-057",
+  "key": "bangawoyo",
+  "title": "반가워요 (not 반가와요)",
+  "category": "Adjectives & spelling",
+  "sentence": "이렇게 만나니 정말 ___.",
+  "options": [
+   "반가워요",
+   "반가와요"
+  ],
+  "answer": 0,
+  "tip": "반갑다 changes ㅂ to 우: 반가워요.",
+  "explain": "반갑다 is an irregular ㅂ verb. Before -어요, ㅂ changes to 우: 반갑 + 어요 → 반가워요.",
+  "romanization": "bangawoyo",
+  "meaning": "glad to see you / nice to meet you",
+  "romanizationFull": "ireoke mannani jeongmal bangawoyo.",
+  "translation": "It's really nice to meet you like this."
+ },
+ {
+  "id": "kl-058",
+  "key": "chuwoyo",
+  "title": "추워요 (not 추어요)",
+  "category": "Adjectives & spelling",
+  "sentence": "겨울이라 정말 ___.",
+  "options": [
+   "추어요",
+   "추워요"
+  ],
+  "answer": 1,
+  "tip": "춥다 changes ㅂ to 우: 추워요.",
+  "explain": "춥다 (to be cold) is an irregular ㅂ verb. Before -어요, ㅂ changes to 우: 춥 + 어요 → 추워요.",
+  "romanization": "chuwoyo",
+  "meaning": "cold",
+  "romanizationFull": "gyeourira jeongmal chuwoyo.",
+  "translation": "It's really cold because it's winter."
+ },
+ {
+  "id": "kl-059",
+  "key": "myeot-myeong",
+  "title": "몇 명 (not 몇명)",
+  "category": "Particles & spacing",
+  "sentence": "교실에 학생이 ___ 있어요?",
+  "options": [
+   "몇 명",
+   "몇명"
+  ],
+  "answer": 0,
+  "tip": "몇 명 is two words — keep the space.",
+  "explain": "몇 명 means 'how many people.' 몇 is a determiner and 명 is a counter, so they are written with a space: 몇 명.",
+  "romanization": "myeot myeong",
+  "meaning": "how many people",
+  "romanizationFull": "gyosire haksaengi myeot myeong isseoyo?",
+  "translation": "How many students are in the classroom?"
+ },
+ {
+  "id": "kl-060",
+  "key": "hanguk-saram",
+  "title": "한국 사람 (not 한국사람)",
+  "category": "Particles & spacing",
+  "sentence": "저는 ___이에요.",
+  "options": [
+   "한국사람",
+   "한국 사람"
+  ],
+  "answer": 1,
+  "tip": "한국 사람 is two words — keep the space.",
+  "explain": "한국 사람 means 'Korean person.' It is written as two words with a space: 한국 사람. Add 이에요 after the consonant: 한국 사람이에요.",
+  "romanization": "hanguk saram",
+  "meaning": "Korean person",
+  "romanizationFull": "jeoneun hanguk saram-ieyo.",
+  "translation": "I am Korean."
  }
 ]
