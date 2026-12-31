@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>관리자 — 맞춤법 맞추기 · Spell Quiz</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f7f1e3">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/admin.css?v=20261231-1">
+</head>
+<body class="admin-body">
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">✏️</span>
+        <span class="brand-text">맞춤법 맞추기</span>
+      </a>
+      <span class="admin-head-tag">관리자 페이지</span>
+      <span class="admin-head-actions">
+        <a class="nav-link" href="/">← 사이트로</a>
+        <button type="button" id="btn-logout" class="btn btn-sm" hidden>로그아웃</button>
+      </span>
+    </div>
+  </header>
+
+  <main class="wrap admin-main">
+    <section id="login-view" class="admin-card" hidden>
+      <h1 class="admin-title">🔐 관리자 로그인</h1>
+      <p class="admin-sub">관리자 비밀번호를 입력해 주세요.</p>
+      <form id="login-form" autocomplete="off">
+        <div class="field">
+          <label for="admin-password">비밀번호</label>
+          <input id="admin-password" type="password" required autocomplete="current-password" placeholder="관리자 비밀번호">
+        </div>
+        <div class="form-actions">
+          <span class="form-error" id="login-error" role="alert"></span>
+          <button type="submit" class="btn btn-primary" id="btn-login">로그인</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="app-view" hidden>
+      <div class="admin-toolbar">
+        <nav class="admin-tabs" id="admin-tabs" aria-label="관리 메뉴">
+          <button type="button" class="chip is-active" data-tab="overview">📊 통계 개요</button>
+          <button type="button" class="chip" data-tab="users">👥 회원 관리</button>
+          <button type="button" class="chip" data-tab="suggestions">📮 제보함 <span id="suggest-badge"></span></button>
+        </nav>
+        <button type="button" id="btn-refresh" class="btn btn-sm">🔄 새로고침</button>
+      </div>
+
+      <div id="admin-error" class="banner banner-error" role="alert" hidden></div>
+
+      <section id="tab-overview" class="admin-panel">
+        <div class="admin-filter-row">
+          <span class="admin-filter-label">기간</span>
+          <div class="chip-group" id="period-toggle" role="group" aria-label="통계 기간">
+            <button type="button" class="chip is-active" data-days="14">최근 14일</button>
+            <button type="button" class="chip" data-days="30">최근 30일</button>
+          </div>
+        </div>
+
+        <div id="kpi-cards" class="stat-cards"></div>
+
+        <div class="admin-section-head">
+          <h3 class="admin-section-title">일별 풀이 수 · 정답률 <span class="admin-meta" id="chart-range"></span></h3>
+          <button type="button" class="btn btn-sm" id="csv-daily">⬇ 일별 통계 CSV</button>
+        </div>
+        <div class="admin-card-block">
+          <div id="daily-chart" class="chart-wrap"></div>
+          <div class="chart-legend" aria-hidden="true">
+            <span class="lg lg-bar"></span> 풀이 수(답안)
+            <span class="lg lg-line"></span> 정답률(%)
+          </div>
+        </div>
+
+        <h3 class="admin-section-title">일별 신규 가입 · 랭킹 등록</h3>
+        <div class="admin-card-block">
+          <div id="growth-chart" class="chart-wrap"></div>
+          <div class="chart-legend" aria-hidden="true">
+            <span class="lg lg-green"></span> 신규 가입
+            <span class="lg lg-amber"></span> 랭킹 등록
+          </div>
+        </div>
+
+        <div class="table-scroll admin-card-block">
+          <table class="daily-table" id="daily-table">
+            <thead><tr><th>날짜</th><th>풀이 수</th><th>정답</th><th>정답률</th><th>신규 가입</th><th>랭킹 등록</th></tr></thead>
+            <tbody id="daily-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="admin-section-head">
+          <h3 class="admin-section-title">언어별 분석 (ko · en · ko-learn)</h3>
+          <button type="button" class="btn btn-sm" id="csv-lang">⬇ 언어별 CSV</button>
+        </div>
+        <div id="lang-cards" class="lang-cards"></div>
+        <div class="table-scroll admin-card-block">
+          <table class="daily-table" id="lang-table">
+            <thead><tr><th>언어</th><th>은행</th><th>누적 풀이</th><th>정답률</th><th>비중</th><th>학습자</th><th>가입자</th><th>랭킹 등록</th><th>평균 점수</th></tr></thead>
+            <tbody id="lang-tbody"></tbody>
+          </table>
+        </div>
+
+        <h3 class="admin-section-title">게임 모드별 (스피드 · 서바이벌 · 복습)</h3>
+        <div class="table-scroll admin-card-block">
+          <table class="daily-table">
+            <thead><tr><th>모드</th><th>답안</th><th>정답</th><th>정답률</th><th>세션</th></tr></thead>
+            <tbody id="modes-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="admin-section-head">
+          <h3 class="admin-section-title">오답 TOP 10 · 자주 틀린 문항</h3>
+          <button type="button" class="btn btn-sm" id="csv-wrong">⬇ 오답 TOP CSV</button>
+        </div>
+        <div class="table-scroll admin-card-block">
+          <table class="daily-table" id="wrong-table">
+            <thead><tr><th>#</th><th>문항</th><th>언어</th><th>시도</th><th>오답</th><th>정답률</th><th>마스터</th></tr></thead>
+            <tbody id="wrong-tbody"></tbody>
+          </table>
+        </div>
+
+        <h3 class="admin-section-title">정체 문제 (2회 이상 시도 · 정답률 60% 미만 · 미마스터)</h3>
+        <div id="stuck-list" class="admin-list"></div>
+      </section>
+
+      <section id="tab-users" class="admin-panel" hidden>
+        <div class="admin-filter-row">
+          <form id="user-search-form" class="search-row" role="search">
+            <input id="user-search" type="search" maxlength="40" placeholder="닉네임 검색" aria-label="닉네임 검색">
+            <button type="submit" class="btn">검색</button>
+          </form>
+          <button type="button" class="btn btn-sm" id="csv-users">⬇ 회원 CSV</button>
+        </div>
+        <p class="admin-note">🔒 PIN 해시·솔트는 절대 불러오거나 표시하지 않습니다. <span id="users-count"></span></p>
+        <div class="table-scroll admin-card-block">
+          <table class="daily-table" id="users-table">
+            <thead><tr><th>닉네임</th><th>언어</th><th>가입일</th><th>풀이</th><th>정답률</th><th>마스터</th><th>스트릭</th><th>최근 활동</th></tr></thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-suggestions" class="admin-panel" hidden>
+        <div class="admin-filter-row">
+          <div class="chip-group" id="suggest-status" role="group" aria-label="제보 상태 필터">
+            <button type="button" class="chip is-active" data-status="all">전체 <span data-count="all"></span></button>
+            <button type="button" class="chip" data-status="new">대기 <span data-count="new"></span></button>
+            <button type="button" class="chip" data-status="reviewed">검토 중 <span data-count="reviewed"></span></button>
+            <button type="button" class="chip" data-status="done">처리 완료 <span data-count="done"></span></button>
+            <button type="button" class="chip" data-status="rejected">보류 <span data-count="rejected"></span></button>
+          </div>
+          <button type="button" class="btn btn-sm" id="csv-suggestions">⬇ 제보 CSV</button>
+        </div>
+        <div id="suggestions-list" class="admin-list"></div>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/admin.js?v=20261231-1" defer></script>
+</body>
+</html>

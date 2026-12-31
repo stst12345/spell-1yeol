@@ -750,6 +750,198 @@ def test_no_tts(browser, base):
     ctx.close()
 
 
+ADMIN_PW = "spell-ui-test-admin-pw"
+ATTACH_ADMIN = ROOT.parent.parent / "attachments" / "2026-12-31"
+ATTACH_ADMIN.mkdir(parents=True, exist_ok=True)
+
+
+def _post_json(url, body, cookie=None):
+    data = json.dumps(body).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if cookie:
+        headers["Cookie"] = cookie
+    req = urllib.request.Request(url, data=data, method="POST", headers=headers)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status, json.loads(r.read().decode("utf-8")), r.headers.get("Set-Cookie") or ""
+
+
+def test_admin_ui(browser):
+    db = pathlib.Path(tempfile.mkdtemp()) / "admin-ui.db"
+    httpd, port = LS.create_server(0, db, env={"SPELL_ADMIN_PASSWORD": ADMIN_PW, "ADMIN_FAIL_DELAY_MS": "0"})
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        # 데이터 준비: 사용자 2명 · 진척(3언어·3모드) · 제보 2 · 랭킹 1
+        _, _, sc1 = _post_json(base + "/api/auth/login", {"nickname": "통계학습자1", "pin": "1234", "lang": "ko"})
+        cookie1 = sc1.split(";", 1)[0]
+        _post_json(base + "/api/progress/sync", {"lang": "ko", "answers": [
+            {"questionId": "ko-001", "correct": False, "mode": "speed"},
+            {"questionId": "ko-001", "correct": False, "mode": "speed"},
+            {"questionId": "ko-002", "correct": True, "mode": "speed"},
+            {"questionId": "ko-003", "correct": True, "mode": "speed"},
+            {"questionId": "ko-004", "correct": True, "mode": "review"},
+        ]}, cookie1)
+        _post_json(base + "/api/progress/sync", {"lang": "ko-learn", "answers": [{"questionId": "kl-001", "correct": True, "mode": "speed"}]}, cookie1)
+        _, _, sc2 = _post_json(base + "/api/auth/login", {"nickname": "통계학습자2", "pin": "5678", "lang": "en"})
+        cookie2 = sc2.split(";", 1)[0]
+        _post_json(base + "/api/progress/sync", {"lang": "en", "answers": [
+            {"questionId": "en-001", "correct": False, "mode": "survival"},
+            {"questionId": "en-002", "correct": True, "mode": "survival"},
+            {"questionId": "en-003", "correct": True, "mode": "survival"},
+        ]}, cookie2)
+        _post_json(base + "/api/suggestions", {"lang": "ko", "kind": "typo", "body": "관리자 UI 테스트 제보 내용입니다 하나"})
+        _post_json(base + "/api/suggestions", {"lang": "en", "kind": "idea", "body": "Admin UI test suggestion body two"})
+        _post_json(base + "/api/scores", {"mode": "speed", "lang": "ko", "score": 800, "correct": 4, "streak": 2, "nickname": "통계학습자1"})
+
+        # 로그인 화면 스크린샷
+        lctx = new_ctx(browser)
+        lpage = lctx.new_page()
+        lpage.goto(base + "/admin", wait_until="networkidle")
+        check("admin login view visible", lpage.locator("#login-view").is_visible())
+        check("admin app view hidden", not lpage.locator("#app-view").is_visible())
+        check("admin no ads ins", lpage.locator("ins.adsbygoogle").count() == 0)
+        check("admin no adsense script", lpage.locator("script[src*='googlesyndication']").count() == 0)
+        eq("admin robots meta", lpage.get_attribute('meta[name="robots"]', "content"), "noindex, nofollow")
+        lpage.screenshot(path=str(ATTACH_ADMIN / "spell-admin-login.png"))
+        lctx.close()
+
+        # 데스크톱
+        ctx = new_ctx(browser)
+        page = ctx.new_page()
+        errs = []
+        attach_errors(page, errs)
+        page.goto(base + "/admin", wait_until="networkidle")
+        contains("admin title", page.title(), "관리자")
+        # 틀린 비밀번호
+        page.fill("#admin-password", "wrong-password-1")
+        page.click("#btn-login")
+        page.wait_for_function("() => document.getElementById('login-error').textContent.length > 0", timeout=8000)
+        contains("admin login wrong msg", page.inner_text("#login-error"), "비밀번호가 올바르지")
+        check("admin still on login", page.locator("#login-view").is_visible())
+        # 올바른 비밀번호
+        page.fill("#admin-password", ADMIN_PW)
+        page.click("#btn-login")
+        page.wait_for_selector("#app-view:not([hidden])", timeout=8000)
+        page.wait_for_selector("#kpi-cards .stat-card", timeout=8000)
+        page.wait_for_selector("#daily-chart svg", timeout=8000)
+        eq("admin kpi cards 8", page.locator("#kpi-cards .stat-card").count(), 8)
+        kpi = page.inner_text("#kpi-cards")
+        for term in ("가입 회원", "오늘 풀이 수", "누적 풀이 수", "전체 정답률", "미처리 제보", "문제 은행 총계"):
+            contains(f"admin kpi has {term}", kpi, term)
+        contains("admin kpi users value", kpi, "2")
+        eq("admin daily svg 1", page.locator("#daily-chart svg").count(), 1)
+        eq("admin growth svg 1", page.locator("#growth-chart svg").count(), 1)
+        eq("admin daily rows 14", page.locator("#daily-tbody tr").count(), 14)
+        eq("admin lang cards 3", page.locator("#lang-cards .lang-card").count(), 3)
+        eq("admin lang rows 3", page.locator("#lang-tbody tr").count(), 3)
+        eq("admin modes rows 3", page.locator("#modes-tbody tr").count(), 3)
+        ok_wrong = page.locator("#wrong-tbody tr[data-qid]").count()
+        check("admin wrong rows >= 1", ok_wrong >= 1, str(ok_wrong))
+        contains("admin wrong top has ko-001", page.inner_text("#wrong-tbody"), "ko-001")
+        contains("admin wrong top resolves title", page.inner_text("#wrong-tbody"), "되 vs 돼")
+        check("admin stuck cards >= 1", page.locator("#stuck-list .admin-item").count() >= 1)
+        contains("admin stuck has ko-001", page.inner_text("#stuck-list"), "되 vs 돼")
+        eq("admin overview overflow", overflow_x(page), 0)
+        # 기간 30일
+        page.click("#period-toggle [data-days='30']")
+        page.wait_for_function("() => document.querySelectorAll('#daily-tbody tr').length === 30", timeout=8000)
+        eq("admin daily rows 30", page.locator("#daily-tbody tr").count(), 30)
+        page.click("#period-toggle [data-days='14']")
+        page.wait_for_function("() => document.querySelectorAll('#daily-tbody tr').length === 14", timeout=8000)
+        # CSV 내보내기 (브라우저 로컬 생성)
+        with page.expect_download(timeout=8000) as dl:
+            page.click("#csv-daily")
+        d = dl.value
+        check("admin csv daily filename", d.suggested_filename.startswith("spell-daily-stats-"), d.suggested_filename)
+        csv_text = pathlib.Path(d.path()).read_text(encoding="utf-8-sig")
+        check("admin csv daily header", csv_text.splitlines()[0].startswith("날짜(KST),풀이수,정답수"), csv_text[:80])
+        eq("admin csv daily lines", len(csv_text.splitlines()), 15)
+        with page.expect_download(timeout=8000) as dlw:
+            page.click("#csv-wrong")
+        check("admin csv wrong filename", dlw.value.suggested_filename.startswith("spell-wrong-top10-"), dlw.value.suggested_filename)
+        with page.expect_download(timeout=8000) as dll:
+            page.click("#csv-lang")
+        check("admin csv lang filename", dll.value.suggested_filename.startswith("spell-language-stats-"), dll.value.suggested_filename)
+        page.screenshot(path=str(SHOTS / "ui-admin-desktop.png"), full_page=True)
+        page.screenshot(path=str(ATTACH_ADMIN / "spell-admin-desktop.png"), full_page=True)
+
+        # 회원 관리
+        page.click("#admin-tabs [data-tab='users']")
+        page.wait_for_selector("#users-tbody tr[data-uid]", timeout=8000)
+        eq("admin users rows 2", page.locator("#users-tbody tr[data-uid]").count(), 2)
+        ut = page.inner_text("#tab-users")
+        contains("admin users has user1", ut, "통계학습자1")
+        contains("admin users has user2", ut, "통계학습자2")
+        check("admin users no pin text", "pin" not in ut.lower().replace("pin 해시", ""))
+        eq("admin users overflow", overflow_x(page), 0)
+        page.fill("#user-search", "학습자2")
+        page.click("#user-search-form button[type='submit']")
+        page.wait_for_function("() => document.querySelectorAll('#users-tbody tr[data-uid]').length === 1", timeout=8000)
+        eq("admin users search 1", page.locator("#users-tbody tr[data-uid]").count(), 1)
+        contains("admin users search result", page.inner_text("#users-tbody"), "통계학습자2")
+        with page.expect_download(timeout=8000) as dlu:
+            page.click("#csv-users")
+        check("admin csv users filename", dlu.value.suggested_filename.startswith("spell-users-"), dlu.value.suggested_filename)
+
+        # 제보함
+        page.click("#admin-tabs [data-tab='suggestions']")
+        page.wait_for_selector("#suggestions-list .admin-item", timeout=8000)
+        eq("admin suggestions 2", page.locator("#suggestions-list .admin-item").count(), 2)
+        first = page.locator("#suggestions-list .admin-item").first
+        sid = first.get_attribute("data-suggestion")
+        first.locator("[data-action='set-suggest'][data-status='done']").click()
+        page.wait_for_function(
+            "(id) => { const el = document.querySelector('[data-suggestion=\"' + id + '\"] .badge'); return el && el.textContent.indexOf('처리 완료') >= 0; }",
+            arg=sid, timeout=8000,
+        )
+        page.click("#suggest-status [data-status='done']")
+        page.wait_for_function("() => document.querySelectorAll('#suggestions-list .admin-item').length === 1", timeout=8000)
+        eq("admin done filter 1", page.locator("#suggestions-list .admin-item").count(), 1)
+        # 보류로 바꾸기
+        page.locator("#suggestions-list .admin-item [data-action='set-suggest'][data-status='rejected']").first.click()
+        page.wait_for_function("() => document.querySelectorAll('#suggestions-list .admin-item').length === 0", timeout=8000)
+        eq("admin done filter empty after reject", page.locator("#suggestions-list .admin-item").count(), 0)
+        page.click("#suggest-status [data-status='all']")
+        page.wait_for_function("() => document.querySelectorAll('#suggestions-list .admin-item').length === 2", timeout=8000)
+        st_rows = db_query(db, "SELECT id, status FROM sp_suggestions ORDER BY id")
+        eq("admin suggestions db statuses", sorted(r["status"] for r in st_rows), ["new", "rejected"])
+        with page.expect_download(timeout=8000) as dls:
+            page.click("#csv-suggestions")
+        check("admin csv suggestions filename", dls.value.suggested_filename.startswith("spell-suggestions-"), dls.value.suggested_filename)
+        eq("admin suggestions overflow", overflow_x(page), 0)
+
+        # 새로고침 → 세션 유지, 로그아웃 → 로그인 화면
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector("#app-view:not([hidden])", timeout=8000)
+        check("admin session persists after reload", page.locator("#app-view").is_visible())
+        page.click("#btn-logout")
+        page.wait_for_selector("#login-view:not([hidden])", timeout=5000)
+        check("admin logout shows login", page.locator("#login-view").is_visible())
+        eq("admin console errors", errs, [])
+        ctx.close()
+
+        # 모바일 390
+        mctx = new_ctx(browser, mobile=True)
+        mpage = mctx.new_page()
+        merrs = []
+        attach_errors(mpage, merrs)
+        mpage.goto(base + "/admin", wait_until="networkidle")
+        check("admin mobile login visible", mpage.locator("#login-view").is_visible())
+        eq("admin mobile login overflow", overflow_x(mpage), 0)
+        mpage.fill("#admin-password", ADMIN_PW)
+        mpage.click("#btn-login")
+        mpage.wait_for_selector("#kpi-cards .stat-card", timeout=8000)
+        mpage.wait_for_selector("#daily-chart svg", timeout=8000)
+        eq("admin mobile daily rows", mpage.locator("#daily-tbody tr").count(), 14)
+        eq("admin mobile overflow", overflow_x(mpage), 0)
+        mpage.screenshot(path=str(SHOTS / "ui-admin-mobile.png"), full_page=True)
+        mpage.screenshot(path=str(ATTACH_ADMIN / "spell-admin-mobile.png"))
+        eq("admin mobile console errors", merrs, [])
+        mctx.close()
+    finally:
+        httpd.shutdown()
+
+
 def main():
     db = pathlib.Path(tempfile.mkdtemp()) / "ui.db"
     httpd, port = LS.create_server(0, db)
@@ -766,6 +958,7 @@ def main():
             test_lang_detect_and_toggle(browser, base)
             test_login_progress(browser, base, db)
             test_no_tts(browser, base)
+            test_admin_ui(browser)
             browser.close()
     finally:
         httpd.shutdown()

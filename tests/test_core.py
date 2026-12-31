@@ -314,11 +314,79 @@ def test_backend_contracts():
     check("README exists", (ROOT / "README.md").exists())
 
 
+def test_admin_contracts():
+    admin_html = PUBLIC / "admin.html"
+    check("admin.html exists", admin_html.exists())
+    html = admin_html.read_text(encoding="utf-8")
+    check("admin noindex meta", '<meta name="robots" content="noindex, nofollow">' in html)
+    check("admin title", "관리자" in html)
+    check("admin no adsense", "adsbygoogle" not in html and "googlesyndication" not in html and "googletag" not in html)
+    check("admin no ad slots", "data-spell-ad" not in html and "data-ad-slot" not in html and "ca-pub-" not in html)
+    check("admin assets", "/admin.js" in html and "/admin.css" in html and "/style.css" in html)
+    for need in ('id="login-form"', 'id="admin-password"', 'id="tab-overview"', 'id="tab-users"', 'id="tab-suggestions"',
+                 'id="daily-chart"', 'id="growth-chart"', 'id="kpi-cards"', 'id="wrong-tbody"', 'id="csv-daily"',
+                 'id="csv-lang"', 'id="csv-wrong"', 'id="csv-users"', 'id="csv-suggestions"', 'id="period-toggle"'):
+        check(f"admin.html has {need}", need in html)
+    check("admin.html no index/follow robots", 'content="index' not in html)
+
+    sm = (PUBLIC / "sitemap.xml").read_text(encoding="utf-8")
+    check("sitemap still 4 urls unchanged", sm.count("<loc>") == 4 and "/admin" not in sm)
+    robots = (PUBLIC / "robots.txt").read_text(encoding="utf-8")
+    check("robots disallow /admin", "Disallow: /admin\n" in robots or "Disallow: /admin\r\n" in robots)
+    check("robots disallow /admin.html", "Disallow: /admin.html" in robots)
+    headers = (PUBLIC / "_headers").read_text(encoding="utf-8")
+    check("_headers admin noindex", "\n/admin\n" in headers and "X-Robots-Tag: noindex, nofollow" in headers)
+    check("_headers admin api noindex", "/api/admin/*" in headers)
+    check("_headers admin html noindex block", "/admin.html\n  X-Robots-Tag: noindex, nofollow" in headers)
+
+    admin_js = (PUBLIC / "admin.js").read_text(encoding="utf-8")
+    for term in ("/api/admin/login", "/api/admin/me", "/api/admin/stats", "/api/admin/users", "/api/admin/suggestions",
+                 "downloadCsv", "URL.createObjectURL", "text/csv", "spell-daily-stats", "spell-language-stats",
+                 "spell-wrong-top10", "spell-users", "spell-suggestions", "<svg", "polyline", "정체", "set-suggest"):
+        check(f"admin.js mentions {term}", term in admin_js)
+    check("admin.js no adsense", "adsbygoogle" not in admin_js)
+    check("admin.js no pin fields", "pin_hash" not in admin_js and "pinHash" not in admin_js)
+    check("admin.js esc helper", "function esc(" in admin_js)
+    admin_css = (PUBLIC / "admin.css").read_text(encoding="utf-8")
+    check("admin.css responsive", "@media" in admin_css and ".stat-cards" in admin_css and ".daily-table" in admin_css)
+
+    mig2 = ROOT / "migrations" / "0002_daily_stats.sql"
+    check("migration 0002 exists", mig2.exists())
+    if mig2.exists():
+        m2 = mig2.read_text(encoding="utf-8")
+        check("migration 0002 sp_daily_stats", "CREATE TABLE IF NOT EXISTS sp_daily_stats" in m2)
+        check("migration 0002 lang check", "'ko-learn'" in m2 and "'review'" in m2)
+
+    js = (ROOT / "functions" / "api" / "[[path]].js").read_text(encoding="utf-8")
+    for term in ("SPELL_ADMIN_PASSWORD", "adminConfigured", "/api/admin/login", "/api/admin/logout", "/api/admin/me",
+                 "/api/admin/stats", "/api/admin/users", "/api/admin/suggestions", "spell_admin", "admin_login_fail",
+                 "spell-admin-session-v1", "SameSite=Strict", "constantTimeEqualBytes", "adminStats", "adminUsers",
+                 "adminSuggestions", "sp_daily_stats", "too_many_attempts", "admin_not_configured"):
+        check(f"functions JS admin mentions {term}", term in js)
+    # 관리자 회원 조회는 PIN 해시/솔트 컬럼을 건드리지 않는다
+    seg = js[js.index("async function adminUsers"):js.index("async function adminSuggestions")]
+    check("adminUsers query has no pin columns", "pin_hash" not in seg and "pin_salt" not in seg)
+    seg_stats = js[js.index("async function adminStats"):js.index("function likeEscape")]
+    check("adminStats query has no pin columns", "pin_hash" not in seg_stats and "pin_salt" not in seg_stats)
+    check("admin login has fail delay", "setTimeout(resolve, f.adminDelay)" in js)
+    check("admin js sets noindex robots header on json", "'X-Robots-Tag': 'noindex, nofollow'" in js)
+
+    py = (ROOT / "local_server.py").read_text(encoding="utf-8")
+    for term in ("SPELL_ADMIN_PASSWORD", "admin_configured", "create_admin_token", "verify_admin_token", "admin_cookie",
+                 "admin_login_fail", "admin_stats_payload", "admin_users_payload", "admin_suggestions_payload",
+                 "sp_daily_stats", "SameSite=Strict", "ADMIN_COOKIE = \"spell_admin\""):
+        check(f"local_server admin mentions {term}", term in py)
+    check("local_server admin route /admin", '"/admin"' in py and '"/admin.html"' in py)
+    seg_py = py[py.index("def admin_users_payload"):py.index("def admin_suggestions_payload")]
+    check("local admin_users query has no pin columns", "pin_hash" not in seg_py and "pin_salt" not in seg_py)
+
+
 if __name__ == "__main__":
     test_banks()
     test_pages()
     test_static_assets()
     test_backend_contracts()
+    test_admin_contracts()
     print(f"\n[test_core] {passes} passed, {len(fails)} failed")
     if fails:
         print("FAILED:", fails[:20])

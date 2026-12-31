@@ -16,4 +16,7 @@ SUGGEST_RATE_PER_HOUR = "10"     # POST /api/suggestions
 PROGRESS_RATE_PER_HOUR = "240"   # POST /api/progress/sync
 LOGIN_MAX_FAILS = "10"           # 15분 내 PIN 실패 허용 횟수
 LOGIN_FAIL_WINDOW_SEC = "900"
-# SP_SESSION_SECRET 는 Pages secret(secret_text)으로 넣는다. 없으면 로컬 폴백 비밀값 사용(개발용).
+ADMIN_MAX_FAILS = "10"           # 15분 내 관리자(/admin) 로그인 실패 허용 횟수
+ADMIN_FAIL_WINDOW_SEC = "900"
+ADMIN_FAIL_DELAY_MS = "400"      # 관리자 로그인 실패 시 응답 지연(ms)
+# SP_SESSION_SECRET · SPELL_ADMIN_PASSWORD 는 Pages secret(secret_text)으로 넣는다. 없으면 관리자 로그인은 503.

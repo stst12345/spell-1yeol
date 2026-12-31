@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -563,6 +564,325 @@ def test_session_tamper():
         httpd.shutdown()
 
 
+ADMIN_PW = "spell-api-test-admin-pw"
+
+
+def test_admin_auth():
+    httpd, base, db = start(env={"SPELL_ADMIN_PASSWORD": ADMIN_PW, "ADMIN_FAIL_DELAY_MS": "0"})
+    try:
+        c = Client(base, "10.9.1.1")
+        st, d, _ = c.get("/api/admin/stats")
+        eq("admin stats unauth 401", st, 401)
+        eq("admin stats unauth error", d["error"], "unauthorized")
+        st, d, _ = c.get("/api/admin/me")
+        eq("admin me unauth 200", st, 200)
+        eq("admin me authenticated false", d["authenticated"], False)
+        st, d, _ = c.get("/api/admin/users")
+        eq("admin users unauth 401", st, 401)
+        st, d, _ = c.get("/api/admin/suggestions")
+        eq("admin suggestions unauth 401", st, 401)
+        st, d, _ = c.post("/api/admin/suggestions/1/status", {"status": "done"})
+        eq("admin suggestion status unauth 401", st, 401)
+
+        # 틀린 비밀번호 → 401 + 실패 이벤트 기록
+        st, d, _ = c.post("/api/admin/login", {"password": "wrong-password-1"})
+        eq("admin login wrong 401", st, 401)
+        eq("admin login wrong error", d["error"], "invalid_credentials")
+        eq("admin fail event recorded", row_count(db, "sp_rate_events", "action = 'admin_login_fail'"), 1)
+        st, d, _ = c.post("/api/admin/login", {})
+        eq("admin login empty 401", st, 401)
+
+        # 올바른 비밀번호 → 쿠키
+        st, d, rh = c.post("/api/admin/login", {"password": ADMIN_PW}, ip="10.9.1.2")
+        eq("admin login ok 200", st, 200)
+        eq("admin login authenticated", d["authenticated"], True)
+        eq("admin login expiresIn", d["expiresIn"], LS.ADMIN_SESSION_TTL)
+        sc = rh.get("Set-Cookie") or ""
+        check("admin cookie name", sc.startswith("spell_admin="), sc[:30])
+        for attr in ("HttpOnly", "SameSite=Strict", "Path=/", f"Max-Age={LS.ADMIN_SESSION_TTL}"):
+            check(f"admin cookie {attr}", attr in sc, sc)
+        check("admin cookie no Secure on http", "Secure" not in sc, sc)
+        st, d, rh2 = Client(base, "10.9.1.3").post("/api/admin/login", {"password": ADMIN_PW}, ip="10.9.1.4", headers={"X-Forwarded-Proto": "https"})
+        eq("admin login https 200", st, 200)
+        check("admin cookie Secure on https", "Secure" in (rh2.get("Set-Cookie") or ""), rh2.get("Set-Cookie") or "")
+
+        # 세션으로 보호 API 접근
+        st, d, _ = c.get("/api/admin/me")
+        eq("admin me authenticated", d["authenticated"], True)
+        check("admin me expiresAt", isinstance(d.get("expiresAt"), str) and d["expiresAt"].endswith("Z"), str(d.get("expiresAt")))
+        st, d, _ = c.get("/api/admin/stats")
+        eq("admin stats authed 200", st, 200)
+        eq("admin stats ok", d["ok"], True)
+
+        # 변조 쿠키 · 다른 비밀번호로 서명한 토큰 거부
+        c2 = Client(base, "10.9.1.2")
+        c2.cookie = c.cookie[:-2] + ("AA" if not c.cookie.endswith("AA") else "BB")
+        eq("admin tampered cookie rejected", c2.get("/api/admin/stats")[0], 401)
+        c3 = Client(base, "10.9.1.2")
+        c3.cookie = "spell_admin=" + LS.create_admin_token("another-password-123")
+        eq("admin token other password rejected", c3.get("/api/admin/stats")[0], 401)
+        tok = LS.create_admin_token(ADMIN_PW)
+        check("admin token verify", bool(LS.verify_admin_token(ADMIN_PW, tok)))
+        check("admin token tamper fails", LS.verify_admin_token(ADMIN_PW, tok[:-2] + "aa") is None)
+        check("admin token expired fails", LS.verify_admin_token(ADMIN_PW, tok, now_ms=(int(__import__('time').time()) + LS.ADMIN_SESSION_TTL + 5) * 1000) is None)
+
+        # logout → 쿠키 삭제
+        st, d, rh = c.post("/api/admin/logout", {})
+        eq("admin logout 200", (st, d["authenticated"]), (200, False))
+        check("admin logout clears cookie", "Max-Age=0" in (rh.get("Set-Cookie") or ""), rh.get("Set-Cookie") or "")
+        eq("admin me after logout", c.get("/api/admin/me")[1]["authenticated"], False)
+
+        # 엔드포인트 오류 처리
+        c4 = Client(base, "10.9.1.5")
+        c4.post("/api/admin/login", {"password": ADMIN_PW})
+        eq("admin unknown route 404", c4.get("/api/admin/nope")[0], 404)
+        eq("admin stats post 405", c4.post("/api/admin/stats", {})[0], 405)
+        eq("admin suggestions bad status 405", c4.get("/api/admin/suggestions/1/status")[0], 405)
+    finally:
+        httpd.shutdown()
+
+    # 비밀번호 미설정(또는 8자 미만) → 503
+    for env in ({}, {"SPELL_ADMIN_PASSWORD": "short"}):
+        httpd, base, db = start(env=env)
+        try:
+            c = Client(base, "10.9.2.1")
+            st, d, _ = c.post("/api/admin/login", {"password": "whatever-long-pw"})
+            eq(f"admin login unconfigured 503 {str(env)[:20]}", st, 503)
+            eq("admin unconfigured error", d["error"], "admin_not_configured")
+            eq("admin stats unconfigured 503", c.get("/api/admin/stats")[0], 503)
+            eq("admin me unconfigured 503", c.get("/api/admin/me")[0], 503)
+        finally:
+            httpd.shutdown()
+
+
+def test_admin_rate_limit():
+    httpd, base, db = start(env={"SPELL_ADMIN_PASSWORD": ADMIN_PW, "ADMIN_MAX_FAILS": "3", "ADMIN_FAIL_WINDOW_SEC": "900", "ADMIN_FAIL_DELAY_MS": "0"})
+    try:
+        c = Client(base, "10.9.3.1")
+        ip = "10.9.3.9"
+        for i in range(3):
+            st, d, _ = c.post("/api/admin/login", {"password": f"wrong-pass-{i}"}, ip=ip)
+            eq(f"admin fail {i + 1} 401", st, 401)
+        st, d, _ = c.post("/api/admin/login", {"password": ADMIN_PW}, ip=ip)
+        eq("admin 4th attempt locked 429", st, 429)
+        eq("admin locked error", d["error"], "too_many_attempts")
+        st, d, _ = c.post("/api/admin/login", {"password": ADMIN_PW}, ip="10.9.3.10")
+        eq("admin other ip can login", st, 200)
+        eq("admin fail events count", row_count(db, "sp_rate_events", "action = 'admin_login_fail'"), 3)
+        eq("admin fail events hashed key", row_count(db, "sp_rate_events", "action = 'admin_login_fail' AND length(client_key) = 32"), 3)
+        check("admin ip not stored raw", row_count(db, "sp_rate_events", "client_key LIKE '%10.9.3.9%'") == 0)
+    finally:
+        httpd.shutdown()
+
+    # 실패 지연 (ADMIN_FAIL_DELAY_MS) — 짧게 측정
+    import time as _time
+    httpd, base, db = start(env={"SPELL_ADMIN_PASSWORD": ADMIN_PW, "ADMIN_FAIL_DELAY_MS": "250"})
+    try:
+        c = Client(base, "10.9.3.2")
+        t0 = _time.time()
+        st, d, _ = c.post("/api/admin/login", {"password": "wrong-pass-delay"})
+        elapsed = _time.time() - t0
+        eq("admin delayed fail still 401", st, 401)
+        check("admin fail delay >= 0.2s", elapsed >= 0.2, f"{elapsed:.3f}s")
+    finally:
+        httpd.shutdown()
+
+
+def test_admin_stats_and_manage():
+    httpd, base, db = start(env={"SPELL_ADMIN_PASSWORD": ADMIN_PW, "ADMIN_FAIL_DELAY_MS": "0"})
+    try:
+        # 정적 페이지 /admin
+        c = Client(base, "10.9.4.0")
+        st, body, rh = c.get("/admin")
+        eq("admin page /admin 200", st, 200)
+        html = body.decode("utf-8") if isinstance(body, bytes) else str(body)
+        check("admin page noindex meta", 'name="robots" content="noindex, nofollow"' in html)
+        check("admin page no adsense loader", "adsbygoogle" not in html and "pagead2.googlesyndication.com" not in html)
+        check("admin page no ad slots", "data-spell-ad" not in html and "data-ad-slot" not in html)
+        check("admin page scripts", "/admin.js" in html and "/admin.css" in html)
+        check("admin page login form", 'id="login-form"' in html and 'id="admin-password"' in html)
+        st2, body2, _ = c.get("/admin.html")
+        eq("admin.html 200", st2, 200)
+        check("admin.html same", (body2.decode("utf-8") if isinstance(body2, bytes) else "") == html)
+        for path in ("/", "/en/", "/ko-learn/"):
+            st, _, _ = c.get(path)
+            eq(f"existing page still 200 {path}", st, 200)
+
+        # 데이터 준비: 사용자 2명 · 언어 3개 · 모드 3개 · 제보 2 · 랭킹 1
+        u1 = Client(base, "10.9.4.1")
+        st, d, _ = u1.post("/api/auth/login", {"nickname": "통계학습자1", "pin": "1234", "lang": "ko"})
+        eq("admin setup user1", st, 200)
+        st, d, _ = u1.post("/api/progress/sync", {"lang": "ko", "answers": [
+            {"questionId": "ko-001", "correct": False, "mode": "speed"},
+            {"questionId": "ko-001", "correct": False, "mode": "speed"},
+            {"questionId": "ko-002", "correct": True, "mode": "speed"},
+            {"questionId": "ko-003", "correct": True, "mode": "speed"},
+            {"questionId": "ko-004", "correct": True, "mode": "review"},
+        ]})
+        eq("admin setup sync ko", st, 200)
+        st, d, _ = u1.post("/api/progress/sync", {"lang": "ko-learn", "answers": [
+            {"questionId": "kl-001", "correct": True, "mode": "speed"},
+        ]})
+        eq("admin setup sync ko-learn", st, 200)
+        u2 = Client(base, "10.9.4.2")
+        st, d, _ = u2.post("/api/auth/login", {"nickname": "통계학습자2", "pin": "5678", "lang": "en"})
+        eq("admin setup user2", st, 200)
+        st, d, _ = u2.post("/api/progress/sync", {"lang": "en", "answers": [
+            {"questionId": "en-001", "correct": False, "mode": "survival"},
+            {"questionId": "en-002", "correct": True, "mode": "survival"},
+            {"questionId": "en-003", "correct": True, "mode": "survival"},
+        ]})
+        eq("admin setup sync en", st, 200)
+        sug_ids = []
+        for i, kind in enumerate(("typo", "idea")):
+            st, d, _ = Client(base, f"10.9.4.3{i}").post("/api/suggestions", {"lang": "ko", "kind": kind, "body": f"관리자 테스트 제보 내용입니다 {i + 1}번째"})
+            eq(f"admin setup suggestion {i}", st, 201)
+            sug_ids.append(d["id"])
+        st, d, _ = Client(base, "10.9.4.5").post("/api/scores", {"mode": "speed", "lang": "ko", "score": 800, "correct": 4, "streak": 2, "nickname": "통계학습자1"})
+        eq("admin setup score", st, 201)
+
+        # 일별 집계 테이블에 기록 확인
+        eq("sp_daily_stats rows", row_count(db, "sp_daily_stats"), 4)
+        eq("sp_daily_stats ko speed", query(db, "SELECT answers, correct FROM sp_daily_stats WHERE day = ? AND lang = 'ko' AND mode = 'speed'", (LS.kst_day_key(),))[0]["answers"], 4)
+
+        # 관리자 로그인
+        adm = Client(base, "10.9.4.9")
+        st, d, _ = adm.post("/api/admin/login", {"password": ADMIN_PW})
+        eq("admin login for stats", st, 200)
+
+        st, d, _ = adm.get("/api/admin/stats")
+        eq("stats 200", st, 200)
+        s = d["summary"]
+        eq("stats users", s["users"], 2)
+        eq("stats usersToday", s["usersToday"], 2)
+        eq("stats users7d", s["users7d"], 2)
+        eq("stats answersToday", s["answersToday"], 9)
+        eq("stats answers7d", s["answers7d"], 9)
+        eq("stats answersTotal", s["answersTotal"], 9)
+        eq("stats correctTotal", s["correctTotal"], 6)
+        eq("stats accuracy", s["accuracy"], 67)
+        eq("stats openSuggestions", s["openSuggestions"], 2)
+        eq("stats suggestionsTotal", s["suggestionsTotal"], 2)
+        eq("stats bank", s["bank"], {"ko": 115, "en": 115, "ko-learn": 60, "total": 290})
+        eq("stats scoresTotal", s["scoresTotal"], 1)
+        eq("stats scoresToday", s["scoresToday"], 1)
+        eq("stats generatedAt", isinstance(d["generatedAt"], str), True)
+
+        eq("stats daily len 14", len(d["daily"]), 14)
+        eq("stats days field", d["days"], 14)
+        last = d["daily"][-1]
+        eq("stats daily last day today", last["day"], LS.kst_day_key())
+        eq("stats daily today answers", last["answers"], 9)
+        eq("stats daily today correct", last["correct"], 6)
+        eq("stats daily today accuracy", last["accuracy"], 67)
+        eq("stats daily today newUsers", last["newUsers"], 2)
+        eq("stats daily today scores", last["scores"], 1)
+        eq("stats daily yesterday empty accuracy", d["daily"][-2]["accuracy"], None)
+        eq("stats daily yesterday answers", d["daily"][-2]["answers"], 0)
+        eq("stats daily dates ascending", [x["day"] for x in d["daily"]], sorted(x["day"] for x in d["daily"]))
+
+        langs = {x["lang"]: x for x in d["languages"]}
+        eq("stats languages keys", list(langs.keys()), ["ko", "en", "ko-learn"])
+        eq("stats lang ko", (langs["ko"]["answers"], langs["ko"]["correct"], langs["ko"]["accuracy"]), (5, 3, 60))
+        eq("stats lang en", (langs["en"]["answers"], langs["en"]["correct"], langs["en"]["accuracy"]), (3, 2, 67))
+        eq("stats lang ko-learn", (langs["ko-learn"]["answers"], langs["ko-learn"]["correct"], langs["ko-learn"]["accuracy"]), (1, 1, 100))
+        eq("stats lang ko share", langs["ko"]["share"], 56)
+        eq("stats lang en share", langs["en"]["share"], 33)
+        eq("stats lang ko users", langs["ko"]["users"], 1)
+        eq("stats lang en users", langs["en"]["users"], 1)
+        eq("stats lang ko scores", (langs["ko"]["scores"], langs["ko"]["avgScore"], langs["ko"]["maxScore"]), (1, 800, 800))
+        eq("stats lang ko bankCount", langs["ko"]["bankCount"], 115)
+        eq("stats lang ko-learn bankCount", langs["ko-learn"]["bankCount"], 60)
+        eq("stats lang ko periodAnswers", langs["ko"]["periodAnswers"], 5)
+
+        modes = {x["mode"]: x for x in d["playModes"]}
+        eq("stats mode speed", (modes["speed"]["answers"], modes["speed"]["correct"]), (5, 3))
+        eq("stats mode survival", (modes["survival"]["answers"], modes["survival"]["correct"]), (3, 2))
+        eq("stats mode review", (modes["review"]["answers"], modes["review"]["correct"]), (1, 1))
+
+        wtop = d["wrongTop"]
+        check("stats wrongTop non-empty", len(wtop) >= 1)
+        eq("stats wrongTop top qid", wtop[0]["questionId"], "ko-001")
+        eq("stats wrongTop top", (wtop[0]["lang"], wtop[0]["attempts"], wtop[0]["wrong"], wtop[0]["correct"], wtop[0]["accuracy"], wtop[0]["learners"]), ("ko", 2, 2, 0, 0, 1))
+        eq("stats wrongTop second", (wtop[1]["questionId"], wtop[1]["wrong"]), ("en-001", 1))
+        check("stats wrongTop no mastered q", all(w["questionId"] not in ("ko-002", "ko-004") for w in wtop))
+        stuck = d["stuck"]
+        check("stats stuck has ko-001", any(x["questionId"] == "ko-001" and x["mastered"] == 0 for x in stuck))
+        check("stats stuck excludes en-001 single attempt", all(x["questionId"] != "en-001" for x in stuck))
+
+        st, d30, _ = adm.get("/api/admin/stats?days=30")
+        eq("stats days 30 len", (d30["days"], len(d30["daily"])), (30, 30))
+        eq("stats days 30 same total", d30["summary"]["answersTotal"], 9)
+        st, d999, _ = adm.get("/api/admin/stats?days=999")
+        eq("stats days invalid falls back 14", len(d999["daily"]), 14)
+
+        # 민감 정보(PIN 해시·솔트) 미노출
+        pins = query(db, "SELECT pin_hash, pin_salt FROM sp_users")
+        blob = json.dumps(d, ensure_ascii=False) + json.dumps(d30, ensure_ascii=False)
+        check("stats has no pin fields", "pin_hash" not in blob and "pin_salt" not in blob)
+        check("stats has no pin values", all(p["pin_hash"] not in blob and p["pin_salt"] not in blob for p in pins))
+
+        # 회원 관리
+        st, du, _ = adm.get("/api/admin/users")
+        eq("users 200", st, 200)
+        eq("users total", du["total"], 2)
+        eq("users len", len(du["users"]), 2)
+        umap = {u["nickname"]: u for u in du["users"]}
+        u1j = umap["통계학습자1"]
+        eq("users u1 answers", u1j["answers"], 6)
+        eq("users u1 correct", u1j["correct"], 4)
+        eq("users u1 accuracy", u1j["accuracy"], 67)
+        eq("users u1 mastered", u1j["mastered"], 1)
+        eq("users u1 streakDays", u1j["streakDays"], 1)
+        eq("users u1 studyDays", u1j["studyDays"], 1)
+        eq("users u1 lang", u1j["lang"], "ko")
+        check("users u1 lastActiveAt", isinstance(u1j["lastActiveAt"], str))
+        check("users keys safe", all(k not in u1j for k in ("pin_hash", "pin_salt", "pinHash", "pinSalt")))
+        ublob = json.dumps(du, ensure_ascii=False)
+        check("users no pin fields", "pin_hash" not in ublob and "pin_salt" not in ublob and "pinHash" not in ublob)
+        check("users no pin values", all(p["pin_hash"] not in ublob and p["pin_salt"] not in ublob for p in pins))
+        eq("users u2 answers", umap["통계학습자2"]["answers"], 3)
+        eq("users u2 accuracy", umap["통계학습자2"]["accuracy"], 67)
+        st, dq, _ = adm.get("/api/admin/users?q=" + urllib.parse.quote("학습자2"))
+        eq("users query filtered", (dq["total"], len(dq["users"]), dq["users"][0]["nickname"]), (1, 1, "통계학습자2"))
+        st, dq0, _ = adm.get("/api/admin/users?q=" + urllib.parse.quote("없는닉네임"))
+        eq("users query none", (dq0["total"], len(dq0["users"])), (0, 0))
+        st, dl, _ = adm.get("/api/admin/users?limit=1")
+        eq("users limit 1", len(dl["users"]), 1)
+        st, dq3, _ = adm.get("/api/admin/users?q=" + urllib.parse.quote("%"))
+        eq("users like escape literal %", (dq3["total"], len(dq3["users"])), (0, 0))
+
+        # 제보함
+        st, ds, _ = adm.get("/api/admin/suggestions")
+        eq("suggestions 200", st, 200)
+        eq("suggestions len", len(ds["suggestions"]), 2)
+        eq("suggestions counts new", (ds["counts"]["new"], ds["counts"]["all"]), (2, 2))
+        eq("suggestions newest first", ds["suggestions"][0]["id"], max(sug_ids))
+        eq("suggestion statusLabel", ds["suggestions"][0]["statusLabel"], "대기")
+        st, du_, _ = adm.post(f"/api/admin/suggestions/{sug_ids[0]}/status", {"status": "done"})
+        eq("suggestion status done 200", (st, du_["status"], du_["label"]), (200, "done", "처리 완료"))
+        st, du_, _ = adm.post(f"/api/admin/suggestions/{sug_ids[1]}/status", {"status": "rejected"})
+        eq("suggestion status rejected 200", (st, du_["status"], du_["label"]), (200, "rejected", "보류"))
+        st, ds2, _ = adm.get("/api/admin/suggestions")
+        eq("suggestions counts after update", (ds2["counts"]["new"], ds2["counts"]["done"], ds2["counts"]["rejected"], ds2["counts"]["all"]), (0, 1, 1, 2))
+        st, ds3, _ = adm.get("/api/admin/suggestions?status=done")
+        eq("suggestions filter done", (len(ds3["suggestions"]), ds3["suggestions"][0]["id"]), (1, sug_ids[0]))
+        st, ds4, _ = adm.get("/api/admin/suggestions?status=bogus")
+        eq("suggestions invalid status => all", len(ds4["suggestions"]), 2)
+        eq("suggestion db status done", query(db, "SELECT status FROM sp_suggestions WHERE id = ?", (sug_ids[0],))[0]["status"], "done")
+        st, de, _ = adm.post(f"/api/admin/suggestions/{sug_ids[0]}/status", {"status": "bogus"})
+        eq("suggestion invalid status 400", (st, de["error"]), (400, "validation"))
+        st, de, _ = adm.post("/api/admin/suggestions/999999/status", {"status": "done"})
+        eq("suggestion missing 404", (st, de["error"]), (404, "not_found"))
+        st, de, _ = adm.post(f"/api/admin/suggestions/{sug_ids[0]}/status", {})
+        eq("suggestion missing status 400", st, 400)
+        # 제보 상태 변경 후 stats openSuggestions 반영
+        st, da, _ = adm.get("/api/admin/stats")
+        eq("stats openSuggestions after", da["summary"]["openSuggestions"], 0)
+    finally:
+        httpd.shutdown()
+
+
 if __name__ == "__main__":
     httpd, base, db = start()
     try:
@@ -574,6 +894,9 @@ if __name__ == "__main__":
     test_auth_and_progress()
     test_login_rate_limit()
     test_session_tamper()
+    test_admin_auth()
+    test_admin_rate_limit()
+    test_admin_stats_and_manage()
     print(f"\n[test_api] {passes} passed, {len(fails)} failed")
     if fails:
         print("FAILED:", fails[:30])

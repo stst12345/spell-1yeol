@@ -53,6 +53,17 @@
 ### 문제 제보하기
 - 모든 페이지 하단 폼 → `POST /api/suggestions` → D1 `sp_suggestions`(lang, kind: question|typo|idea, body, status). 길이 10~500자, 링크·전화번호·이메일·비속어 차단, 허니팟, IP 해시당 시간 10회 제한.
 
+### 관리자 페이지 (`/admin` · `/admin.html` · 비밀번호 보호)
+- **주소**: `https://spell.1yeol.com/admin` — `<meta name="robots" content="noindex, nofollow">` + `_headers`의 `X-Robots-Tag: noindex, nofollow`, **광고 슬롯 0개**(`adsbygoogle` 로더 없음), `robots.txt`에서 `/admin`·`/admin.html` Disallow, `sitemap.xml` 무변경.
+- **인증**: `env.SPELL_ADMIN_PASSWORD`(Pages secret, 8자 이상)와 타이밍 세이프 비교(`SHA-256` 다이제스트 + 상수시간 비교) → HMAC-SHA256 서명 토큰을 **`spell_admin` 쿠키**(`HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`, HTTPS에서 `Secure`)에 담는다. 비밀번호 불일치 401 + IP 해시 기준 실패 레이트리밋(`ADMIN_MAX_FAILS` 10회 / `ADMIN_FAIL_WINDOW_SEC` 900초 → 429) + 실패 시 지연(`ADMIN_FAIL_DELAY_MS` 400ms). 미설정·8자 미만이면 503 `admin_not_configured`.
+- **화면 탭**:
+  1. **📊 통계 개요** — KPI 카드(가입 회원, 오늘·최근 7일·누적 풀이 수, 전체 정답률, 미처리 제보, 문제 은행 총계 KO 115 · EN 115 · Learn Korean 60, 랭킹 등록, 최근 N일 풀이) · 기간 전환(최근 14일/30일) · 일별 풀이 수 막대+정답률 선 SVG 차트 · 일별 신규 가입·랭킹 등록 SVG 차트 · 일별 표 · 언어별(ko / en / ko-learn) 카드·표 (누적 풀이·정답률·비중·학습자·가입자·랭킹 등록·평균 점수) · 게임 모드별(speed·survival·review) · **오답 TOP 10** · **정체 문제**(2회 이상 시도 · 정답률 60% 미만 · 미마스터) · CSV 내보내기 3종.
+  2. **👥 회원 관리** — 닉네임 검색·목록(닉네임·언어·가입일·풀이 수·정답률·마스터·연속 스트릭·최근 활동) + CSV. **`pin_hash`·`pin_salt` 컬럼은 SELECT 자체를 하지 않고 응답·화면에도 표시하지 않는다.**
+  3. **📮 제보함** — 상태 필터(전체/대기/검토 중/처리 완료/보류) + 카드별 상태 변경(`new`→`done`/`rejected`/`reviewed`) + CSV.
+- **CSV 내보내기**: 브라우저에서 로컬 생성(`Blob` + `URL.createObjectURL`, UTF-8 BOM → Excel 한글 호환). 파일명 `spell-daily-stats-YYYYMMDD.csv` · `spell-language-stats-*` · `spell-wrong-top10-*` · `spell-users-*` · `spell-suggestions-*`.
+- **일별 정답률 데이터**: 기존 `sp_study_days`에는 날짜별 답안 수만 있어 정답률을 낼 수 없으므로 `migrations/0002_daily_stats.sql`의 `sp_daily_stats(day, lang, mode, answers, correct)`를 추가하고 `POST /api/progress/sync`에서 함께 누적한다(2026-12-31 이후 기록부터).
+
+
 ---
 
 ## 폴더 구조
@@ -61,8 +72,10 @@
 work/spell-1yeol/
 ├─ wrangler.toml                 # Pages + 공용 D1 kw-analyzer-db 바인딩(DB)
 ├─ migrations/0001_init.sql      # sp_ 테이블 7개 (scores·rate_events·suggestions·users·progress·mode_stats·study_days)
+├─ migrations/0002_daily_stats.sql  # sp_daily_stats (일별 × 언어 × 모드 답안·정답 집계)
 ├─ local_server.py               # 로컬 서버: 같은 /api 계약(SQLite) + public/ 정적 서빙
-├─ functions/api/[[path]].js     # Cloudflare Pages Functions API (D1 · Web Crypto)
+├─ functions/api/[[path]].js     # Cloudflare Pages Functions API (D1 · Web Crypto · /api/admin/* 포함)
+├─ public/admin.html · admin.css · admin.js  # 관리자 페이지 (/admin · noindex · 광고 0)
 ├─ data/questions_{ko,en,ko_learn}.json   # 빌드 산출 문제 은행 (115 / 115 / 60)
 ├─ tools/
 │  ├─ source_ko.py · source_en.py · source_kolearn.py   # 문제 원본(단일 원본)
@@ -104,11 +117,18 @@ work/spell-1yeol/
 | POST | `/api/auth/logout` | 쿠키 삭제 (`Max-Age=0`) → 200 `{authenticated:false}` |
 | GET | `/api/auth/me` | 로그인 시 `{authenticated:true, user}`, 미로그인도 **200** `{authenticated:false, user:null}` (콘솔 401 방지) |
 | GET | `/api/progress?lang=` | 로그인 필요(401). `{user, lang, summary, questions[], modes[]}` |
-| POST | `/api/progress/sync` | 로그인 필요. `{lang, answers:[{questionId, correct, mode}]}` (≤200) → 누적 저장 후 최신 progress 반환 + `synced` |
+| POST | `/api/progress/sync` | 로그인 필요. `{lang, answers:[{questionId, correct, mode}]}` (≤200) → 누적 저장 후 최신 progress 반환 + `synced` (sp_daily_stats에도 누적) |
+| POST | `/api/admin/login` | `{password}` → 200 `{authenticated, expiresIn}` + `Set-Cookie: spell_admin=…; HttpOnly; SameSite=Strict; Max-Age=43200`(+HTTPS `Secure`). 불일치 401, 10회/15분 초과 429, 미설정 503 |
+| POST | `/api/admin/logout` | 관리자 쿠키 삭제(`Max-Age=0`) |
+| GET | `/api/admin/me` | `{authenticated, expiresAt}` (미로그인도 200) |
+| GET | `/api/admin/stats?days=14|30` | 관리자 세션 필요(401). `{summary, daily[], languages[], playModes[], wrongTop[], stuck[]}` |
+| GET | `/api/admin/users?q=&limit=` | 관리자 세션 필요. 회원 목록(집계 포함, **PIN 해시·솔트 미포함**) |
+| GET | `/api/admin/suggestions?status=all|new|reviewed|done|rejected` | 제보 목록 + 상태별 counts |
+| POST | `/api/admin/suggestions/:id/status` | `{status}` → 제보 상태 변경(대기/검토 중/처리 완료/보류) |
 
 - 점수 검증(스피드): `0 ≤ correct ≤ 10`, `0 ≤ streak ≤ correct`(정답>0이면 streak≥1), `correct×100 ≤ score ≤ correct×200`, `correct=0`이면 `score=0`.
 - 점수 검증(서바이벌): `0 ≤ correct ≤ 문제수`, `streak == correct`, `correct×100 ≤ score ≤ max(정답 수)` (`5c²+105c` for c≤10, `200c−450` for c>10).
-- 레이트리밋 기본값: 점수 60/h, 제보 10/h, 진행 동기화 240/h, 로그인 실패 10회/15분 (IP는 `SHA-256(ip|tag)[:32]` 해시만 `sp_rate_events`에 저장).
+- 레이트리밋 기본값: 점수 60/h, 제보 10/h, 진행 동기화 240/h, 로그인 실패 10회/15분, 관리자 로그인 실패 10회/15분 + 실패 지연 400ms (IP는 `SHA-256(ip|tag)[:32]` 해시만 `sp_rate_events`에 저장).
 
 ### D1 테이블 (`migrations/0001_init.sql`)
 - `sp_scores` (id, mode, lang, nickname, score, correct, streak, created_at) — 랭킹
@@ -118,6 +138,7 @@ work/spell-1yeol/
 - `sp_progress` (user_id, question_id, lang, attempts, correct_count, wrong_count, mastered, last_seen_at) PK(user_id, question_id)
 - `sp_mode_stats` (user_id, lang, mode, answers, correct, sessions, updated_at)
 - `sp_study_days` (user_id, day KST, answers) — streak·오늘의 목표·학습 일수
+- `sp_daily_stats` (day KST, lang, mode, answers, correct) PK(day, lang, mode) — 관리자 일별 풀이·정답률 집계(0002)
 
 ---
 
@@ -129,14 +150,17 @@ python3 tools/build.py              # 문제 JSON·JS·i18n·HTML·sitemap 재�
 python3 tools/make_og.py            # og-image.png 재생성 (필요 시)
 
 python3 local_server.py --port 8787 --db local.db --reset
-# → http://127.0.0.1:8787/  ·  /en/  ·  /ko-learn/  ·  /api/health
+# → http://127.0.0.1:8787/  ·  /en/  ·  /ko-learn/  ·  /admin  ·  /api/health
+# 관리자 로컬 확인: SPELL_ADMIN_PASSWORD='8자이상-로컬테스트용' python3 local_server.py --port 8787
 
 python3 tests/test_core.py
 python3 tests/test_api.py
 LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu python3 tests/test_ui.py
 ```
 
-최종 결과: `test_core` **5,679 passed / 0 failed** · `test_api` **272 passed / 0 failed** · `test_ui` **231 passed / 0 failed**.
+최종 결과: `test_core` **6,612 passed / 0 failed** · `test_api` **441 passed / 0 failed** · `test_ui` **294 passed / 0 failed**.
+
+관리자 스크린샷: `attachments/2026-12-31/spell-admin-login.png` · `spell-admin-desktop.png` · `spell-admin-mobile.png`
 
 스크린샷:
 - 대표: `attachments/2026-12-26/spell-preview-desktop.png` · `attachments/2026-12-26/spell-preview-mobile.png`
@@ -150,7 +174,8 @@ LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu python3 tests/test_ui.
 1. GitHub `stst12345` 새 저장소(예: `spell-1yeol`)에 이 폴더를 푸시.
 2. Cloudflare Pages 프로젝트 생성: Git 연결, build command 없음, output `public`, `compatibility_date 2026-12-01`.
 3. D1 마이그레이션: `wrangler d1 execute kw-analyzer-db --remote --file=migrations/0001_init.sql` (또는 Cloudflare 대시보드 D1 콘솔에서 실행).
-4. Pages secret: `SP_SESSION_SECRET` 에 임의의 긴 랜덤 문자열 등록(없으면 개발용 폴백 사용). 필요 시 `[vars]` 값 조정.
+4. Pages secret: `SP_SESSION_SECRET` (임의의 긴 랜덤 문자열), **`SPELL_ADMIN_PASSWORD`** (관리자 `/admin` 비밀번호, 8자 이상) 등록. `[vars]`의 `ADMIN_MAX_FAILS`·`ADMIN_FAIL_WINDOW_SEC`·`ADMIN_FAIL_DELAY_MS`는 선택.
+5. D1 마이그레이션: `0001_init.sql`에 이어 `migrations/0002_daily_stats.sql` 적용(`wrangler d1 execute kw-analyzer-db --remote --file=migrations/0002_daily_stats.sql`).
 5. 커스텀 도메인 `spell.1yeol.com` 연결 + DNS CNAME `spell` → `spell-1yeol.pages.dev`.
 6. 라이브 확인: `/api/health` `{db:"ok"}` · `/api/config` · `/`·`/en/`·`/ko-learn/` 200·SSL · sitemap 제출 · 서치콘솔 색인 요청.
 7. 애드센스 슬롯 3개 발급 후 `ADSENSE_ENABLED=true` + 슬롯 ID 반영 완료(2026-12-26).
@@ -161,3 +186,4 @@ LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu python3 tests/test_ui.
 - 세션 토큰 payload는 `{uid, exp}` 뿐이며 HMAC 서명 검증·만료 확인·비밀값 불일치 시 거부.
 - 비로그인 기록은 브라우저 `localStorage`에만 저장(서버 전송 없음). 로그인 기록은 서버(`sp_progress`) 기준으로 동작.
 - PIN 연속 실패 잠금(429)·제보/점수/동기화 레이트리밋·허니팟 필드 적용.
+- 관리자: 비밀번호는 Pages secret(`SPELL_ADMIN_PASSWORD`)으로만 두고 코드·저장소에 하드코딩하지 않는다. 세션은 HMAC 서명 쿠키(HttpOnly·SameSite=Strict·HTTPS Secure, 12시간), 비밀번호 비교는 SHA-256 다이제스트 상수시간 비교, 로그인 실패 레이트리밋+지연. 회원 조회는 `pin_hash`·`pin_salt`를 SELECT하지 않는다.

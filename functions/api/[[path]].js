@@ -30,6 +30,16 @@ const SESSION_COOKIE = 'sp_session';
 const SESSION_TTL = 30 * 24 * 3600;
 const DEFAULT_SESSION_SECRET = 'spell-dev-session-secret-change-me';
 
+// 관리자 (/admin · /api/admin/*) — 비밀번호는 Pages secret env.SPELL_ADMIN_PASSWORD (8자 이상)
+const ADMIN_COOKIE = 'spell_admin';
+const ADMIN_SESSION_TTL = 12 * 3600;
+const ADMIN_FAIL_MAX_DEFAULT = 10;
+const ADMIN_FAIL_WINDOW_DEFAULT = 900;
+const ADMIN_FAIL_DELAY_MS_DEFAULT = 400;
+const ADMIN_STATUSES = ['new', 'reviewed', 'done', 'rejected'];
+const ADMIN_STATUS_LABELS = { new: '대기', reviewed: '검토 중', done: '처리 완료', rejected: '보류' };
+const LANG_LABELS = { ko: '한국어 맞춤법', en: 'English Spelling', 'ko-learn': 'Learn Korean' };
+
 const NICKNAME_PROFANITY = [
   '시발', '씨발', '씨팔', '시팔', '개새끼', '새끼', '병신', '지랄', '좆', '좆같', '엿먹',
   '미친놈', '미친년', '개년', '개놈', '니미', '엠창', '창녀', '걸레', '똥개', '꺼져',
@@ -46,6 +56,7 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Robots-Tag': 'noindex, nofollow',
 };
 
 // ───────────────────────────── 공통 헬퍼 ─────────────────────────────
@@ -75,6 +86,10 @@ function numEnv(env, key, fallback) {
   const n = Number(env && env[key]);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 }
+function intEnv(env, key, fallback) {
+  const n = Number(env && env[key]);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
 function flags(env) {
   return {
     score: numEnv(env, 'RATE_LIMIT_PER_HOUR', RATE_LIMIT_DEFAULT),
@@ -82,6 +97,9 @@ function flags(env) {
     progress: numEnv(env, 'PROGRESS_RATE_PER_HOUR', PROGRESS_RATE_DEFAULT),
     loginMax: numEnv(env, 'LOGIN_MAX_FAILS', LOGIN_MAX_FAILS_DEFAULT),
     loginWindow: numEnv(env, 'LOGIN_FAIL_WINDOW_SEC', LOGIN_FAIL_WINDOW_DEFAULT),
+    adminMax: numEnv(env, 'ADMIN_MAX_FAILS', ADMIN_FAIL_MAX_DEFAULT),
+    adminWindow: numEnv(env, 'ADMIN_FAIL_WINDOW_SEC', ADMIN_FAIL_WINDOW_DEFAULT),
+    adminDelay: intEnv(env, 'ADMIN_FAIL_DELAY_MS', ADMIN_FAIL_DELAY_MS_DEFAULT),
   };
 }
 
@@ -424,6 +442,299 @@ async function rankInfo(env, mode, lang, score, correct) {
   return info;
 }
 
+// ───────────────────────────── 관리자 인증 ─────────────────────────────
+function adminConfigured(env) {
+  return typeof env.SPELL_ADMIN_PASSWORD === 'string' && env.SPELL_ADMIN_PASSWORD.length >= 8;
+}
+function constantTimeEqualBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+async function adminPasswordMatches(env, password) {
+  if (!adminConfigured(env) || typeof password !== 'string' || !password) return false;
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(`spell-admin-pass:${password}`)),
+    crypto.subtle.digest('SHA-256', enc.encode(`spell-admin-pass:${env.SPELL_ADMIN_PASSWORD}`)),
+  ]);
+  return constantTimeEqualBytes(new Uint8Array(a), new Uint8Array(b));
+}
+async function adminSessionKey(env) {
+  const raw = enc.encode(`${env.SPELL_ADMIN_PASSWORD}|spell-admin-session-v1`);
+  return crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+}
+async function createAdminToken(env) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = JSON.stringify({ v: 1, sub: 'admin', iat: now, exp: now + ADMIN_SESSION_TTL });
+  const p64 = b64url(enc.encode(payload));
+  const sig = await crypto.subtle.sign('HMAC', await adminSessionKey(env), enc.encode(p64));
+  return p64 + '.' + b64url(new Uint8Array(sig));
+}
+async function verifyAdminToken(env, token) {
+  if (!adminConfigured(env) || typeof token !== 'string' || token.split('.').length !== 2) return null;
+  const parts = token.split('.');
+  let given;
+  try { given = b64urlDecode(parts[1]); } catch (err) { return null; }
+  const expected = new Uint8Array(await crypto.subtle.sign('HMAC', await adminSessionKey(env), enc.encode(parts[0])));
+  if (!constantTimeEqualBytes(expected, given)) return null;
+  try {
+    const data = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
+    if (!data || data.sub !== 'admin') return null;
+    if (!Number.isFinite(data.exp) || data.exp * 1000 <= Date.now()) return null;
+    return data;
+  } catch (err) { return null; }
+}
+function adminSetCookie(secure, token, maxAge) {
+  const parts = [`${ADMIN_COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAge}`];
+  if (secure) parts.push('Secure');
+  return parts.join('; ');
+}
+
+async function adminLogin(request, env, clientIp, secure) {
+  if (!adminConfigured(env)) return jsonError(503, 'admin_not_configured', '관리자 비밀번호가 아직 설정되지 않았어요.');
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  const body = parsed.data;
+  if (typeof body.website === 'string' && body.website.trim()) return jsonError(400, 'spam', '요청을 처리할 수 없어요.');
+  const key = await clientKey(clientIp, 'spell-admin-auth-v1');
+  const f = flags(env);
+  const recentFail = await dbFirst(env,
+    "SELECT COUNT(*) AS n FROM sp_rate_events WHERE client_key = ? AND action = 'admin_login_fail' AND created_at >= ?",
+    [key, utcIsoBefore(f.adminWindow)]);
+  if (Number(recentFail ? recentFail.n : 0) >= f.adminMax) return jsonError(429, 'too_many_attempts', '로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.');
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!password || !(await adminPasswordMatches(env, password))) {
+    const now = utcNow();
+    await dbRun(env, 'DELETE FROM sp_rate_events WHERE created_at < ?', [utcIsoBefore(86400)]);
+    await dbRun(env, "INSERT INTO sp_rate_events (client_key, action, created_at) VALUES (?, 'admin_login_fail', ?)", [key, now]);
+    if (f.adminDelay > 0) await new Promise((resolve) => setTimeout(resolve, f.adminDelay));
+    return jsonError(401, 'invalid_credentials', '비밀번호가 올바르지 않아요.');
+  }
+  const token = await createAdminToken(env);
+  return json({ ok: true, authenticated: true, expiresIn: ADMIN_SESSION_TTL }, 200, { 'Set-Cookie': adminSetCookie(secure, token, ADMIN_SESSION_TTL) });
+}
+function adminLogout(secure) {
+  return json({ ok: true, authenticated: false, message: '로그아웃했어요.' }, 200, { 'Set-Cookie': adminSetCookie(secure, '', 0) });
+}
+
+// ───────────────────────────── 관리자 통계 · 관리 데이터 ─────────────────────────────
+function adminPct(correct, answers) {
+  return answers > 0 ? Math.round(correct * 100 / answers) : 0;
+}
+async function adminScalar(env, sql, params = []) {
+  const row = await dbFirst(env, sql, params);
+  return Number((row && row.n) || 0);
+}
+function mapWrongRow(r) {
+  const attempts = Number(r.attempts || 0);
+  const correct = Number(r.correct || 0);
+  return {
+    questionId: r.question_id, lang: r.lang, attempts, correct,
+    wrong: Number(r.wrong || 0), accuracy: adminPct(correct, attempts),
+    learners: Number(r.learners || 0), mastered: Number(r.mastered || 0),
+  };
+}
+async function adminStats(env, url) {
+  const daysParam = (url.searchParams.get('days') || '14').trim();
+  const days = daysParam === '30' ? 30 : 14;
+  const today = kstDayKey();
+  const dayKeys = [];
+  for (let i = days - 1; i >= 0; i -= 1) dayKeys.push(shiftDay(today, -i));
+  const firstDay = dayKeys[0];
+  const sinceIso = new Date(firstDay + 'T00:00:00+09:00').toISOString();
+  const todayIso = kstDayStartIso();
+  const weekStart = shiftDay(today, -6);
+  const weekStartIso = new Date(weekStart + 'T00:00:00+09:00').toISOString();
+
+  const usersTotal = await adminScalar(env, 'SELECT COUNT(*) AS n FROM sp_users');
+  const usersToday = await adminScalar(env, 'SELECT COUNT(*) AS n FROM sp_users WHERE created_at >= ?', [todayIso]);
+  const users7d = await adminScalar(env, 'SELECT COUNT(*) AS n FROM sp_users WHERE created_at >= ?', [weekStartIso]);
+  const answersToday = await adminScalar(env, 'SELECT COALESCE(SUM(answers), 0) AS n FROM sp_study_days WHERE day = ?', [today]);
+  const answers7d = await adminScalar(env, 'SELECT COALESCE(SUM(answers), 0) AS n FROM sp_study_days WHERE day >= ? AND day <= ?', [weekStart, today]);
+  const answersTotal = await adminScalar(env, 'SELECT COALESCE(SUM(answers), 0) AS n FROM sp_mode_stats');
+  const correctTotal = await adminScalar(env, 'SELECT COALESCE(SUM(correct), 0) AS n FROM sp_mode_stats');
+  const openSuggestions = await adminScalar(env, "SELECT COUNT(*) AS n FROM sp_suggestions WHERE status = 'new'");
+  const suggestionsTotal = await adminScalar(env, 'SELECT COUNT(*) AS n FROM sp_suggestions');
+  const scoresTotal = await adminScalar(env, 'SELECT COUNT(*) AS n FROM sp_scores');
+  const scoresToday = await adminScalar(env, 'SELECT COUNT(*) AS n FROM sp_scores WHERE created_at >= ?', [todayIso]);
+  const bank = { ko: LANGS.ko.count, en: LANGS.en.count, 'ko-learn': LANGS['ko-learn'].count };
+  bank.total = bank.ko + bank.en + bank['ko-learn'];
+
+  const dayMap = {};
+  dayKeys.forEach((d) => { dayMap[d] = { day: d, answers: 0, correct: 0, newUsers: 0, scores: 0, hasDaily: false }; });
+  const studyRows = await dbAll(env, 'SELECT day, COALESCE(SUM(answers), 0) AS answers FROM sp_study_days WHERE day >= ? AND day <= ? GROUP BY day', [firstDay, today]);
+  studyRows.forEach((r) => { if (dayMap[r.day]) dayMap[r.day].answers = Number(r.answers || 0); });
+  const dailyRows = await dbAll(env, 'SELECT day, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct FROM sp_daily_stats WHERE day >= ? AND day <= ? GROUP BY day', [firstDay, today]);
+  dailyRows.forEach((r) => {
+    if (!dayMap[r.day]) return;
+    dayMap[r.day].correct = Number(r.correct || 0);
+    dayMap[r.day].hasDaily = Number(r.answers || 0) > 0;
+  });
+  const userRows = await dbAll(env, "SELECT date(created_at, '+9 hours') AS day, COUNT(*) AS n FROM sp_users WHERE created_at >= ? GROUP BY day", [sinceIso]);
+  userRows.forEach((r) => { if (dayMap[r.day]) dayMap[r.day].newUsers = Number(r.n || 0); });
+  const scoreRows = await dbAll(env, "SELECT date(created_at, '+9 hours') AS day, COUNT(*) AS n FROM sp_scores WHERE created_at >= ? GROUP BY day", [sinceIso]);
+  scoreRows.forEach((r) => { if (dayMap[r.day]) dayMap[r.day].scores = Number(r.n || 0); });
+  const daily = dayKeys.map((d) => {
+    const x = dayMap[d];
+    const acc = (x.hasDaily && x.answers > 0) ? adminPct(x.correct, x.answers) : null;
+    return { day: x.day, answers: x.answers, correct: x.correct, accuracy: acc, newUsers: x.newUsers, scores: x.scores };
+  });
+
+  const langRows = await dbAll(env, 'SELECT lang, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct, COALESCE(SUM(sessions), 0) AS sessions, COUNT(DISTINCT user_id) AS learners FROM sp_mode_stats GROUP BY lang');
+  const langPeriodRows = await dbAll(env, 'SELECT lang, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct FROM sp_daily_stats WHERE day >= ? AND day <= ? GROUP BY lang', [firstDay, today]);
+  const langUsers = await dbAll(env, 'SELECT lang, COUNT(*) AS n FROM sp_users GROUP BY lang');
+  const langScores = await dbAll(env, 'SELECT lang, COUNT(*) AS n, COALESCE(AVG(score), 0) AS avg_score, COALESCE(MAX(score), 0) AS max_score FROM sp_scores GROUP BY lang');
+  const byLang = {}, byLangPeriod = {}, byLangUsers = {}, byLangScores = {};
+  langRows.forEach((r) => { byLang[r.lang] = r; });
+  langPeriodRows.forEach((r) => { byLangPeriod[r.lang] = r; });
+  langUsers.forEach((r) => { byLangUsers[r.lang] = r; });
+  langScores.forEach((r) => { byLangScores[r.lang] = r; });
+  const totalLangAnswers = LANG_KEYS.reduce((sum, k) => sum + Number((byLang[k] && byLang[k].answers) || 0), 0);
+  const languages = LANG_KEYS.map((lang) => {
+    const r = byLang[lang] || {};
+    const p = byLangPeriod[lang] || {};
+    const u = byLangUsers[lang] || {};
+    const s = byLangScores[lang] || {};
+    const answers = Number(r.answers || 0), correct = Number(r.correct || 0);
+    const pAnswers = Number(p.answers || 0), pCorrect = Number(p.correct || 0);
+    return {
+      lang, label: LANG_LABELS[lang] || lang, bankCount: LANGS[lang].count,
+      answers, correct, accuracy: adminPct(correct, answers), sessions: Number(r.sessions || 0),
+      learners: Number(r.learners || 0), periodAnswers: pAnswers, periodCorrect: pCorrect, periodAccuracy: adminPct(pCorrect, pAnswers),
+      share: totalLangAnswers > 0 ? Math.round(answers * 100 / totalLangAnswers) : 0,
+      users: Number(u.n || 0), scores: Number(s.n || 0), avgScore: Math.round(Number(s.avg_score || 0)), maxScore: Number(s.max_score || 0),
+    };
+  });
+
+  const modeRows = await dbAll(env, 'SELECT mode, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct, COALESCE(SUM(sessions), 0) AS sessions FROM sp_mode_stats GROUP BY mode');
+  const byMode = {};
+  modeRows.forEach((r) => { byMode[r.mode] = r; });
+  const playModes = MODES_ALL.map((mode) => {
+    const r = byMode[mode] || {};
+    const answers = Number(r.answers || 0), correct = Number(r.correct || 0);
+    return { mode, answers, correct, accuracy: adminPct(correct, answers), sessions: Number(r.sessions || 0) };
+  });
+
+  const wrongRows = await dbAll(env,
+    'SELECT question_id, lang, SUM(attempts) AS attempts, SUM(correct_count) AS correct, SUM(wrong_count) AS wrong, SUM(mastered) AS mastered, COUNT(DISTINCT user_id) AS learners ' +
+    'FROM sp_progress GROUP BY question_id, lang HAVING SUM(wrong_count) > 0 ORDER BY wrong DESC, attempts DESC, question_id ASC LIMIT 10');
+  const stuckRows = await dbAll(env,
+    'SELECT question_id, lang, SUM(attempts) AS attempts, SUM(correct_count) AS correct, SUM(wrong_count) AS wrong, SUM(mastered) AS mastered, COUNT(DISTINCT user_id) AS learners ' +
+    'FROM sp_progress GROUP BY question_id, lang HAVING SUM(attempts) >= 2 AND SUM(wrong_count) > 0 AND SUM(mastered) = 0 ' +
+    'AND (CAST(SUM(correct_count) AS REAL) / SUM(attempts)) < 0.6 ORDER BY (CAST(SUM(correct_count) AS REAL) / SUM(attempts)) ASC, SUM(attempts) DESC LIMIT 5');
+
+  return json({
+    ok: true, generatedAt: utcNow(), days,
+    summary: {
+      users: usersTotal, usersToday, users7d,
+      answersToday, answers7d, answersTotal, correctTotal, accuracy: adminPct(correctTotal, answersTotal),
+      openSuggestions, suggestionsTotal, bank,
+      scoresTotal, scoresToday,
+    },
+    daily, languages, playModes,
+    wrongTop: wrongRows.map(mapWrongRow),
+    stuck: stuckRows.map(mapWrongRow),
+  });
+}
+
+function likeEscape(q) {
+  return String(q).replace(/[\\%_]/g, (m) => '\\' + m);
+}
+async function adminUsers(env, url) {
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 40);
+  const limitRaw = Number(url.searchParams.get('limit') || 100);
+  const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(Math.floor(limitRaw), 1), 200) : 100;
+  const params = [];
+  let whereSql = '';
+  if (q) { whereSql = " WHERE nickname LIKE ? ESCAPE '\\'"; params.push(`%${likeEscape(q)}%`); }
+  const total = Number(((await dbFirst(env, 'SELECT COUNT(*) AS n FROM sp_users' + whereSql, params)) || {}).n || 0);
+  const rows = await dbAll(env,
+    'SELECT u.id, u.nickname, u.lang, u.created_at, u.last_login_at, ' +
+    'COALESCE((SELECT SUM(m.answers) FROM sp_mode_stats m WHERE m.user_id = u.id), 0) AS answers, ' +
+    'COALESCE((SELECT SUM(m.correct) FROM sp_mode_stats m WHERE m.user_id = u.id), 0) AS correct, ' +
+    'COALESCE((SELECT COUNT(*) FROM sp_progress p WHERE p.user_id = u.id AND p.mastered = 1), 0) AS mastered, ' +
+    'COALESCE((SELECT MAX(p.last_seen_at) FROM sp_progress p WHERE p.user_id = u.id), NULL) AS last_active ' +
+    'FROM sp_users u' + whereSql + ' ORDER BY COALESCE(last_active, u.last_login_at) DESC, u.id DESC LIMIT ' + limit,
+    params);
+  const daySets = {};
+  const ids = rows.map((r) => Number(r.id));
+  if (ids.length) {
+    const marks = ids.map(() => '?').join(',');
+    const dayRows = await dbAll(env, 'SELECT user_id, day FROM sp_study_days WHERE user_id IN (' + marks + ')', ids);
+    dayRows.forEach((r) => {
+      const uid = Number(r.user_id);
+      if (!daySets[uid]) daySets[uid] = new Set();
+      daySets[uid].add(r.day);
+    });
+  }
+  const today = kstDayKey();
+  const users = rows.map((r) => {
+    const answers = Number(r.answers || 0), correct = Number(r.correct || 0);
+    const daySet = daySets[Number(r.id)] || new Set();
+    return {
+      id: Number(r.id), nickname: r.nickname, lang: r.lang, createdAt: r.created_at, lastLoginAt: r.last_login_at,
+      lastActiveAt: r.last_active || null, answers, correct, accuracy: adminPct(correct, answers),
+      mastered: Number(r.mastered || 0), streakDays: computeStreak(daySet, today), studyDays: daySet.size,
+    };
+  });
+  return json({ ok: true, query: q, total, users });
+}
+
+async function adminSuggestions(env, url) {
+  const raw = (url.searchParams.get('status') || 'all').trim();
+  const status = ADMIN_STATUSES.includes(raw) ? raw : 'all';
+  const whereSql = status === 'all' ? '' : ' WHERE status = ?';
+  const params = status === 'all' ? [] : [status];
+  const rows = await dbAll(env, 'SELECT id, lang, kind, body, created_at, status FROM sp_suggestions' + whereSql + ' ORDER BY created_at DESC, id DESC LIMIT 200', params);
+  const counts = { all: 0, new: 0, reviewed: 0, done: 0, rejected: 0 };
+  const countRows = await dbAll(env, 'SELECT status, COUNT(*) AS n FROM sp_suggestions GROUP BY status');
+  countRows.forEach((r) => {
+    const n = Number(r.n || 0);
+    if (Object.prototype.hasOwnProperty.call(counts, r.status)) counts[r.status] = n;
+    counts.all += n;
+  });
+  return json({
+    ok: true, status, counts,
+    suggestions: rows.map((r) => ({
+      id: Number(r.id), lang: r.lang, kind: r.kind, body: r.body, createdAt: r.created_at, status: r.status,
+      statusLabel: ADMIN_STATUS_LABELS[r.status] || r.status,
+    })),
+  });
+}
+
+async function adminSetSuggestionStatus(request, env, id) {
+  const parsed = await readBody(request);
+  if (!parsed.ok) return parsed.response;
+  const status = parsed.data.status;
+  if (!ADMIN_STATUSES.includes(status)) return jsonError(400, 'validation', '상태 값이 올바르지 않아요.', { fields: { status: '상태 값이 올바르지 않아요.' } });
+  const row = await dbFirst(env, 'SELECT id FROM sp_suggestions WHERE id = ?', [id]);
+  if (!row) return jsonError(404, 'not_found', '제보를 찾을 수 없어요.');
+  await dbRun(env, 'UPDATE sp_suggestions SET status = ? WHERE id = ?', [status, id]);
+  const label = ADMIN_STATUS_LABELS[status];
+  return json({ ok: true, id, status, label, message: `제보 #${id} 상태를 '${label}'(으)로 바꿨어요.` });
+}
+
+async function handleAdmin(request, env, url, path, method, clientIp, cookies, secure) {
+  if (method === 'POST' && path === '/api/admin/login') return await adminLogin(request, env, clientIp, secure);
+  if (method === 'POST' && path === '/api/admin/logout') return adminLogout(secure);
+  if (!adminConfigured(env)) return jsonError(503, 'admin_not_configured', '관리자 비밀번호가 아직 설정되지 않았어요.');
+  if (method === 'GET' && path === '/api/admin/me') {
+    const me = await verifyAdminToken(env, (cookies || {})[ADMIN_COOKIE]);
+    return json({ ok: true, authenticated: Boolean(me), expiresAt: me ? new Date(me.exp * 1000).toISOString() : null });
+  }
+  const session = await verifyAdminToken(env, (cookies || {})[ADMIN_COOKIE]);
+  if (!session) return jsonError(401, 'unauthorized', '관리자 로그인이 필요해요.');
+  if (method === 'GET' && path === '/api/admin/stats') return await adminStats(env, url);
+  if (method === 'GET' && path === '/api/admin/users') return await adminUsers(env, url);
+  if (method === 'GET' && path === '/api/admin/suggestions') return await adminSuggestions(env, url);
+  let m = path.match(/^\/api\/admin\/suggestions\/(\d+)\/status$/);
+  if (m && method === 'POST') return await adminSetSuggestionStatus(request, env, Number(m[1]));
+  if (ALL_ADMIN_GET.includes(path) || path.startsWith('/api/admin/suggestions/')) return jsonError(405, 'method_not_allowed', '허용되지 않는 요청 방식이에요.');
+  return jsonError(404, 'not_found', '없는 관리자 API 주소예요.');
+}
+const ALL_ADMIN_GET = ['/api/admin/me', '/api/admin/stats', '/api/admin/users', '/api/admin/suggestions'];
+
 // ───────────────────────────── GET 라우트 ─────────────────────────────
 async function handleGet(request, env, url, path, cookies, clientIp) {
   if (path === '/api/health') {
@@ -624,6 +935,10 @@ async function progressSync(request, env, cookies, clientIp) {
         'INSERT INTO sp_mode_stats (user_id, lang, mode, answers, correct, sessions, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?) ' +
         'ON CONFLICT(user_id, lang, mode) DO UPDATE SET answers = answers + excluded.answers, correct = correct + excluded.correct, sessions = sessions + 1, updated_at = excluded.updated_at',
         [uid, lang, mode, g.answers, g.correct, now]);
+      await dbRun(env,
+        'INSERT INTO sp_daily_stats (day, lang, mode, answers, correct) VALUES (?, ?, ?, ?, ?) ' +
+        'ON CONFLICT(day, lang, mode) DO UPDATE SET answers = answers + excluded.answers, correct = correct + excluded.correct',
+        [today, lang, mode, g.answers, g.correct]);
     }
   }
   const payload = await progressPayload(env, user, lang);
@@ -648,6 +963,9 @@ export async function onRequest(context) {
     const cookies = parseCookies(request.headers.get('Cookie'));
     const clientIp = request.headers.get('CF-Connecting-IP') || 'local';
     const secure = url.protocol === 'https:';
+    if (path === '/api/admin' || path.startsWith('/api/admin/')) {
+      return await handleAdmin(request, env, url, path, method, clientIp, cookies, secure);
+    }
     if (method === 'GET') return await handleGet(request, env, url, path, cookies, clientIp);
     if (method === 'POST') {
       if (path === '/api/scores') return await createScore(request, env, clientIp);

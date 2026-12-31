@@ -3,5 +3,7 @@ Allow: /
 Disallow: /api/
 Disallow: /tests/
 Disallow: /tools/
+Disallow: /admin
+Disallow: /admin.html
 
 Sitemap: https://spell.1yeol.com/sitemap.xml

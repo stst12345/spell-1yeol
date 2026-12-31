@@ -27,6 +27,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parent
 PUBLIC = ROOT / "public"
 MIGRATION = ROOT / "migrations" / "0001_init.sql"
+MIGRATIONS_DIR = ROOT / "migrations"
 
 SITE_URL = "https://spell.1yeol.com"
 SITE_NAME = "맞춤법 맞추기 / Spelling Quiz"
@@ -58,6 +59,15 @@ PIN_RE = re.compile(r"^\d{4}$")
 SESSION_COOKIE = "sp_session"
 SESSION_TTL = 30 * 24 * 3600
 DEFAULT_SESSION_SECRET = "spell-dev-session-secret-change-me"
+
+ADMIN_COOKIE = "spell_admin"
+ADMIN_SESSION_TTL = 12 * 3600
+ADMIN_FAIL_MAX_DEFAULT = 10
+ADMIN_FAIL_WINDOW_DEFAULT = 900
+ADMIN_FAIL_DELAY_MS_DEFAULT = 400
+ADMIN_STATUSES = ["new", "reviewed", "done", "rejected"]
+ADMIN_STATUS_LABELS = {"new": "대기", "reviewed": "검토 중", "done": "처리 완료", "rejected": "보류"}
+LANG_LABELS = {"ko": "한국어 맞춤법", "en": "English Spelling", "ko-learn": "Learn Korean"}
 
 KST = timezone(timedelta(hours=9))
 
@@ -284,9 +294,15 @@ def hash_pin(salt: str, pin: str) -> str:
     return sha256_hex(f"{salt}:{pin}")
 
 
+def env_value(env, key, default=None):
+    try:
+        return env.get(key, default) if env is not None else default
+    except Exception:
+        return default
+
+
 def session_secret(env=None) -> str:
-    env = env or {}
-    val = env.get("SP_SESSION_SECRET") if isinstance(env, dict) else None
+    val = env_value(env, "SP_SESSION_SECRET")
     return val if isinstance(val, str) and val else DEFAULT_SESSION_SECRET
 
 
@@ -346,6 +362,48 @@ def public_user(row) -> dict:
     }
 
 
+# ───────────────────────────── 관리자 인증 (/admin) ─────────────────────────────
+
+def admin_configured(env) -> bool:
+    pw = env_value(env, "SPELL_ADMIN_PASSWORD")
+    return isinstance(pw, str) and len(pw) >= 8
+
+
+def create_admin_token(admin_password: str, now_ms: int | None = None) -> str:
+    now = int(now_ms / 1000) if now_ms is not None else int(time.time())
+    payload = json.dumps({"v": 1, "sub": "admin", "iat": now, "exp": now + ADMIN_SESSION_TTL}, separators=(",", ":")).encode("utf-8")
+    p64 = b64url_encode(payload)
+    sig = hmac.new(f"{admin_password}|spell-admin-session-v1".encode("utf-8"), p64.encode("ascii"), hashlib.sha256).digest()
+    return p64 + "." + b64url_encode(sig)
+
+
+def verify_admin_token(admin_password, token, now_ms: int | None = None):
+    if not isinstance(admin_password, str) or not admin_password or not isinstance(token, str) or token.count(".") != 1:
+        return None
+    p64, s64 = token.split(".")
+    expect = hmac.new(f"{admin_password}|spell-admin-session-v1".encode("utf-8"), p64.encode("ascii"), hashlib.sha256).digest()
+    try:
+        got = b64url_decode(s64)
+        if not hmac.compare_digest(expect, got):
+            return None
+        payload = json.loads(b64url_decode(p64).decode("utf-8"))
+    except Exception:
+        return None
+    now = int(now_ms / 1000) if now_ms is not None else int(time.time())
+    if not isinstance(payload, dict) or payload.get("sub") != "admin":
+        return None
+    if not isinstance(payload.get("exp"), int) or payload["exp"] <= now:
+        return None
+    return payload
+
+
+def admin_cookie(token: str, secure: bool = False, clear: bool = False) -> str:
+    if clear:
+        return f"{ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+    val = f"{ADMIN_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={ADMIN_SESSION_TTL}"
+    return val + ("; Secure" if secure else "")
+
+
 # ───────────────────────────── DB ─────────────────────────────
 
 def connect(db_path):
@@ -358,7 +416,8 @@ def connect(db_path):
 def init_db(db_path) -> None:
     conn = connect(db_path)
     try:
-        conn.executescript(MIGRATION.read_text(encoding="utf-8"))
+        for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            conn.executescript(path.read_text(encoding="utf-8"))
         conn.commit()
     finally:
         conn.close()
@@ -382,12 +441,22 @@ def db_flags(env):
         except (TypeError, ValueError):
             return default
 
+    def num0(key, default):
+        try:
+            v = int(env.get(key, default))
+            return v if v >= 0 else default
+        except (TypeError, ValueError):
+            return default
+
     return {
         "score": num("RATE_LIMIT_PER_HOUR", RATE_LIMIT_DEFAULT),
         "suggest": num("SUGGEST_RATE_PER_HOUR", SUGGEST_RATE_DEFAULT),
         "progress": num("PROGRESS_RATE_PER_HOUR", PROGRESS_RATE_DEFAULT),
         "login_max": num("LOGIN_MAX_FAILS", LOGIN_MAX_FAILS_DEFAULT),
         "login_window": num("LOGIN_FAIL_WINDOW_SEC", LOGIN_FAIL_WINDOW_DEFAULT),
+        "admin_max": num("ADMIN_MAX_FAILS", ADMIN_FAIL_MAX_DEFAULT),
+        "admin_window": num("ADMIN_FAIL_WINDOW_SEC", ADMIN_FAIL_WINDOW_DEFAULT),
+        "admin_delay_ms": num0("ADMIN_FAIL_DELAY_MS", ADMIN_FAIL_DELAY_MS_DEFAULT),
     }
 
 
@@ -544,6 +613,195 @@ def rank_info(conn, mode: str, lang: str, score: int, correct: int, period: str 
     return info
 
 
+# ───────────────────────────── 관리자 통계 · 관리 데이터 ─────────────────────────────
+
+def admin_pct(correct: int, answers: int) -> int:
+    return int(correct * 100 / answers + 0.5) if answers > 0 else 0
+
+
+def _admin_scalar(conn, sql: str, params=()) -> int:
+    row = one(conn, sql, params)
+    return int(row["n"] or 0) if row else 0
+
+
+def _map_wrong_row(r) -> dict:
+    attempts = int(r["attempts"] or 0)
+    correct = int(r["correct"] or 0)
+    return {
+        "questionId": r["question_id"], "lang": r["lang"], "attempts": attempts, "correct": correct,
+        "wrong": int(r["wrong"] or 0), "accuracy": admin_pct(correct, attempts),
+        "learners": int(r["learners"] or 0), "mastered": int(r["mastered"] or 0),
+    }
+
+
+def shift_day(day: str, delta: int) -> str:
+    d = datetime.strptime(day, "%Y-%m-%d") + timedelta(days=delta)
+    return d.strftime("%Y-%m-%d")
+
+
+def day_start_iso(day: str) -> str:
+    dt = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=KST).astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def admin_stats_payload(conn, days: int = 14) -> dict:
+    today = kst_day_key()
+    day_keys = [shift_day(today, -i) for i in range(days - 1, -1, -1)]
+    first_day = day_keys[0]
+    since_iso = day_start_iso(first_day)
+    today_iso = kst_day_start_iso()
+    week_start = shift_day(today, -6)
+    week_start_iso = day_start_iso(week_start)
+
+    users_total = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_users")
+    users_today = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_users WHERE created_at >= ?", (today_iso,))
+    users_7d = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_users WHERE created_at >= ?", (week_start_iso,))
+    answers_today = _admin_scalar(conn, "SELECT COALESCE(SUM(answers), 0) AS n FROM sp_study_days WHERE day = ?", (today,))
+    answers_7d = _admin_scalar(conn, "SELECT COALESCE(SUM(answers), 0) AS n FROM sp_study_days WHERE day >= ? AND day <= ?", (week_start, today))
+    answers_total = _admin_scalar(conn, "SELECT COALESCE(SUM(answers), 0) AS n FROM sp_mode_stats")
+    correct_total = _admin_scalar(conn, "SELECT COALESCE(SUM(correct), 0) AS n FROM sp_mode_stats")
+    open_suggestions = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_suggestions WHERE status = 'new'")
+    suggestions_total = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_suggestions")
+    scores_total = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_scores")
+    scores_today = _admin_scalar(conn, "SELECT COUNT(*) AS n FROM sp_scores WHERE created_at >= ?", (today_iso,))
+    bank = {k: v["count"] for k, v in LANGS.items()}
+    bank["total"] = sum(bank.values())
+
+    day_map = {d: {"day": d, "answers": 0, "correct": 0, "newUsers": 0, "scores": 0, "hasDaily": False} for d in day_keys}
+    for r in all_rows(conn, "SELECT day, COALESCE(SUM(answers), 0) AS answers FROM sp_study_days WHERE day >= ? AND day <= ? GROUP BY day", (first_day, today)):
+        if r["day"] in day_map:
+            day_map[r["day"]]["answers"] = int(r["answers"] or 0)
+    for r in all_rows(conn, "SELECT day, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct FROM sp_daily_stats WHERE day >= ? AND day <= ? GROUP BY day", (first_day, today)):
+        if r["day"] in day_map:
+            day_map[r["day"]]["correct"] = int(r["correct"] or 0)
+            day_map[r["day"]]["hasDaily"] = int(r["answers"] or 0) > 0
+    for r in all_rows(conn, "SELECT date(created_at, '+9 hours') AS day, COUNT(*) AS n FROM sp_users WHERE created_at >= ? GROUP BY day", (since_iso,)):
+        if r["day"] in day_map:
+            day_map[r["day"]]["newUsers"] = int(r["n"] or 0)
+    for r in all_rows(conn, "SELECT date(created_at, '+9 hours') AS day, COUNT(*) AS n FROM sp_scores WHERE created_at >= ? GROUP BY day", (since_iso,)):
+        if r["day"] in day_map:
+            day_map[r["day"]]["scores"] = int(r["n"] or 0)
+    daily = []
+    for d in day_keys:
+        x = day_map[d]
+        acc = admin_pct(x["correct"], x["answers"]) if (x["hasDaily"] and x["answers"] > 0) else None
+        daily.append({"day": x["day"], "answers": x["answers"], "correct": x["correct"], "accuracy": acc, "newUsers": x["newUsers"], "scores": x["scores"]})
+
+    by_lang = {r["lang"]: r for r in all_rows(conn, "SELECT lang, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct, COALESCE(SUM(sessions), 0) AS sessions, COUNT(DISTINCT user_id) AS learners FROM sp_mode_stats GROUP BY lang")}
+    by_lang_period = {r["lang"]: r for r in all_rows(conn, "SELECT lang, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct FROM sp_daily_stats WHERE day >= ? AND day <= ? GROUP BY lang", (first_day, today))}
+    by_lang_users = {r["lang"]: r for r in all_rows(conn, "SELECT lang, COUNT(*) AS n FROM sp_users GROUP BY lang")}
+    by_lang_scores = {r["lang"]: r for r in all_rows(conn, "SELECT lang, COUNT(*) AS n, COALESCE(AVG(score), 0) AS avg_score, COALESCE(MAX(score), 0) AS max_score FROM sp_scores GROUP BY lang")}
+    total_lang_answers = sum(int((by_lang.get(k) or {})["answers"] if by_lang.get(k) else 0) or 0 for k in LANG_KEYS)
+    languages = []
+    for lang in LANG_KEYS:
+        r = by_lang.get(lang) or {}
+        p = by_lang_period.get(lang) or {}
+        u = by_lang_users.get(lang) or {}
+        s = by_lang_scores.get(lang) or {}
+        answers = int(r.get("answers") or 0) if hasattr(r, "get") else int(r["answers"] or 0)
+        correct = int(r["correct"] or 0) if r else 0
+        p_answers = int(p["answers"] or 0) if p else 0
+        p_correct = int(p["correct"] or 0) if p else 0
+        languages.append({
+            "lang": lang, "label": LANG_LABELS.get(lang, lang), "bankCount": LANGS[lang]["count"],
+            "answers": answers, "correct": correct, "accuracy": admin_pct(correct, answers), "sessions": int(r["sessions"] or 0) if r else 0,
+            "learners": int(r["learners"] or 0) if r else 0, "periodAnswers": p_answers, "periodCorrect": p_correct, "periodAccuracy": admin_pct(p_correct, p_answers),
+            "share": int(answers * 100 / total_lang_answers + 0.5) if total_lang_answers > 0 else 0,
+            "users": int(u["n"] or 0) if u else 0, "scores": int(s["n"] or 0) if s else 0,
+            "avgScore": int(float(s["avg_score"] or 0) + 0.5) if s else 0, "maxScore": int(s["max_score"] or 0) if s else 0,
+        })
+
+    by_mode = {r["mode"]: r for r in all_rows(conn, "SELECT mode, COALESCE(SUM(answers), 0) AS answers, COALESCE(SUM(correct), 0) AS correct, COALESCE(SUM(sessions), 0) AS sessions FROM sp_mode_stats GROUP BY mode")}
+    play_modes = []
+    for mode in MODES_ALL:
+        r = by_mode.get(mode) or {}
+        answers = int(r["answers"] or 0) if r else 0
+        correct = int(r["correct"] or 0) if r else 0
+        play_modes.append({"mode": mode, "answers": answers, "correct": correct, "accuracy": admin_pct(correct, answers), "sessions": int(r["sessions"] or 0) if r else 0})
+
+    wrong_rows = all_rows(conn,
+        "SELECT question_id, lang, SUM(attempts) AS attempts, SUM(correct_count) AS correct, SUM(wrong_count) AS wrong, SUM(mastered) AS mastered, COUNT(DISTINCT user_id) AS learners "
+        "FROM sp_progress GROUP BY question_id, lang HAVING SUM(wrong_count) > 0 ORDER BY wrong DESC, attempts DESC, question_id ASC LIMIT 10")
+    stuck_rows = all_rows(conn,
+        "SELECT question_id, lang, SUM(attempts) AS attempts, SUM(correct_count) AS correct, SUM(wrong_count) AS wrong, SUM(mastered) AS mastered, COUNT(DISTINCT user_id) AS learners "
+        "FROM sp_progress GROUP BY question_id, lang HAVING SUM(attempts) >= 2 AND SUM(wrong_count) > 0 AND SUM(mastered) = 0 "
+        "AND (CAST(SUM(correct_count) AS REAL) / SUM(attempts)) < 0.6 ORDER BY (CAST(SUM(correct_count) AS REAL) / SUM(attempts)) ASC, SUM(attempts) DESC LIMIT 5")
+
+    return {
+        "ok": True, "generatedAt": utc_now(), "days": days,
+        "summary": {
+            "users": users_total, "usersToday": users_today, "users7d": users_7d,
+            "answersToday": answers_today, "answers7d": answers_7d, "answersTotal": answers_total, "correctTotal": correct_total,
+            "accuracy": admin_pct(correct_total, answers_total),
+            "openSuggestions": open_suggestions, "suggestionsTotal": suggestions_total, "bank": bank,
+            "scoresTotal": scores_total, "scoresToday": scores_today,
+        },
+        "daily": daily, "languages": languages, "playModes": play_modes,
+        "wrongTop": [_map_wrong_row(r) for r in wrong_rows],
+        "stuck": [_map_wrong_row(r) for r in stuck_rows],
+    }
+
+
+def _like_escape(q: str) -> str:
+    return re.sub(r"([\\%_])", r"\\\1", q)
+
+
+def admin_users_payload(conn, q: str = "", limit: int = 100) -> dict:
+    params = []
+    total_sql = "SELECT COUNT(*) AS n FROM sp_users"
+    if q:
+        total_sql += " WHERE nickname LIKE ? ESCAPE '\\'"
+        params.append("%" + _like_escape(q) + "%")
+    total = _admin_scalar(conn, total_sql, tuple(params))
+    rows = all_rows(conn,
+        "SELECT u.id, u.nickname, u.lang, u.created_at, u.last_login_at, "
+        "COALESCE((SELECT SUM(m.answers) FROM sp_mode_stats m WHERE m.user_id = u.id), 0) AS answers, "
+        "COALESCE((SELECT SUM(m.correct) FROM sp_mode_stats m WHERE m.user_id = u.id), 0) AS correct, "
+        "COALESCE((SELECT COUNT(*) FROM sp_progress p WHERE p.user_id = u.id AND p.mastered = 1), 0) AS mastered, "
+        "COALESCE((SELECT MAX(p.last_seen_at) FROM sp_progress p WHERE p.user_id = u.id), NULL) AS last_active "
+        "FROM sp_users u" + (" WHERE u.nickname LIKE ? ESCAPE '\\'" if q else "") +
+        " ORDER BY COALESCE(last_active, u.last_login_at) DESC, u.id DESC LIMIT " + str(int(limit)), tuple(params))
+    day_sets: dict[int, set] = {}
+    ids = [int(r["id"]) for r in rows]
+    if ids:
+        marks = ",".join("?" for _ in ids)
+        for r in all_rows(conn, f"SELECT user_id, day FROM sp_study_days WHERE user_id IN ({marks})", tuple(ids)):
+            day_sets.setdefault(int(r["user_id"]), set()).add(r["day"])
+    today = kst_day_key()
+    users = []
+    for r in rows:
+        answers = int(r["answers"] or 0)
+        correct = int(r["correct"] or 0)
+        days = day_sets.get(int(r["id"]), set())
+        users.append({
+            "id": int(r["id"]), "nickname": r["nickname"], "lang": r["lang"],
+            "createdAt": r["created_at"], "lastLoginAt": r["last_login_at"], "lastActiveAt": r["last_active"],
+            "answers": answers, "correct": correct, "accuracy": admin_pct(correct, answers),
+            "mastered": int(r["mastered"] or 0), "streakDays": compute_streak(days, today), "studyDays": len(days),
+        })
+    return {"ok": True, "query": q, "total": total, "users": users}
+
+
+def admin_suggestions_payload(conn, status: str = "all") -> dict:
+    status = status if status in ADMIN_STATUSES else "all"
+    where_sql = "" if status == "all" else " WHERE status = ?"
+    params = () if status == "all" else (status,)
+    rows = all_rows(conn, "SELECT id, lang, kind, body, created_at, status FROM sp_suggestions" + where_sql + " ORDER BY created_at DESC, id DESC LIMIT 200", params)
+    counts = {"all": 0, "new": 0, "reviewed": 0, "done": 0, "rejected": 0}
+    for r in all_rows(conn, "SELECT status, COUNT(*) AS n FROM sp_suggestions GROUP BY status"):
+        n = int(r["n"] or 0)
+        if r["status"] in counts:
+            counts[r["status"]] = n
+        counts["all"] += n
+    return {
+        "ok": True, "status": status, "counts": counts,
+        "suggestions": [{
+            "id": int(r["id"]), "lang": r["lang"], "kind": r["kind"], "body": r["body"],
+            "createdAt": r["created_at"], "status": r["status"], "statusLabel": ADMIN_STATUS_LABELS.get(r["status"], r["status"]),
+        } for r in rows],
+    }
+
+
 # ───────────────────────────── API ─────────────────────────────
 
 class Api:
@@ -580,6 +838,16 @@ class Api:
 
     # ── GET ──
     def handle(self, method, path, query, body, client_ip, cookies=None, secure=False):
+        if path == "/api/admin/login":
+            if method != "POST":
+                return self._err(405, "method_not_allowed", "허용되지 않는 요청 방식이에요.")
+            return self._admin_login(body, client_ip, secure)
+        if path == "/api/admin/logout":
+            if method != "POST":
+                return self._err(405, "method_not_allowed", "허용되지 않는 요청 방식이에요.")
+            return 200, {"ok": True, "authenticated": False, "message": "로그아웃했어요."}, {"Set-Cookie": admin_cookie("", secure, clear=True)}
+        if path == "/api/admin" or path.startswith("/api/admin/"):
+            return self._handle_admin(method, path, query, body, cookies, secure)
         if path == "/api/health":
             if method != "GET":
                 return self._err(405, "method_not_allowed", "허용되지 않는 요청 방식이에요.")
@@ -674,6 +942,99 @@ class Api:
                 return self._err(405, "method_not_allowed", "허용되지 않는 요청 방식이에요.")
             return self._progress_sync(body, client_ip, cookies)
         return self._err(404, "not_found", "없는 API 주소예요.")
+
+    # ── 관리자 (/api/admin/*) ──
+    def _admin_login(self, body, client_ip, secure):
+        env = self.env
+        if not admin_configured(env):
+            return self._err(503, "admin_not_configured", "관리자 비밀번호가 아직 설정되지 않았어요.")
+        if not isinstance(body, dict):
+            return self._err(400, "invalid_json", "요청 형식이 올바르지 않아요.")
+        if isinstance(body.get("website"), str) and body.get("website").strip():
+            return self._err(400, "spam", "요청을 처리할 수 없어요.")
+        flags = db_flags(env)
+        key = sha256_hex(f"{client_ip or 'local'}|spell-admin-auth-v1")[:32]
+        ok_pw = False
+        token = ""
+        with _db_lock:
+            conn = connect(self.db_path)
+            try:
+                recent_fail = int(one(
+                    conn, "SELECT COUNT(*) AS n FROM sp_rate_events WHERE client_key = ? AND action = 'admin_login_fail' AND created_at >= ?",
+                    (key, utc_iso_before(flags["admin_window"])),
+                )["n"] or 0)
+                if recent_fail >= flags["admin_max"]:
+                    return self._err(429, "too_many_attempts", "로그인 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.")
+                password = body.get("password") if isinstance(body.get("password"), str) else ""
+                expected = str(env_value(env, "SPELL_ADMIN_PASSWORD") or "")
+                ok_pw = bool(password) and hmac.compare_digest(
+                    hashlib.sha256(("spell-admin-pass:" + password).encode("utf-8")).digest(),
+                    hashlib.sha256(("spell-admin-pass:" + expected).encode("utf-8")).digest(),
+                )
+                if not ok_pw:
+                    conn.execute("DELETE FROM sp_rate_events WHERE created_at < ?", (utc_iso_before(86400),))
+                    conn.execute("INSERT INTO sp_rate_events (client_key, action, created_at) VALUES (?, 'admin_login_fail', ?)", (key, utc_now()))
+                    conn.commit()
+                else:
+                    token = create_admin_token(expected)
+            finally:
+                conn.close()
+        if not ok_pw:
+            if flags["admin_delay_ms"] > 0:
+                time.sleep(flags["admin_delay_ms"] / 1000.0)
+            return self._err(401, "invalid_credentials", "비밀번호가 올바르지 않아요.")
+        return 200, {"ok": True, "authenticated": True, "expiresIn": ADMIN_SESSION_TTL}, {"Set-Cookie": admin_cookie(token, secure)}
+
+    def _handle_admin(self, method, path, query, body, cookies, secure):
+        env = self.env
+        if not admin_configured(env):
+            return self._err(503, "admin_not_configured", "관리자 비밀번호가 아직 설정되지 않았어요.")
+        pw = str(env_value(env, "SPELL_ADMIN_PASSWORD") or "")
+        token = (cookies or {}).get(ADMIN_COOKIE)
+        if method == "GET" and path == "/api/admin/me":
+            payload = verify_admin_token(pw, token)
+            expires_at = None
+            if payload:
+                expires_at = datetime.fromtimestamp(payload["exp"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            return 200, {"ok": True, "authenticated": bool(payload), "expiresAt": expires_at}, {}
+        if not verify_admin_token(pw, token):
+            return self._err(401, "unauthorized", "관리자 로그인이 필요해요.")
+        with _db_lock:
+            conn = connect(self.db_path)
+            try:
+                if method == "GET" and path == "/api/admin/stats":
+                    days = 30 if (q1(query, "days") or "14").strip() == "30" else 14
+                    return 200, admin_stats_payload(conn, days), {}
+                if method == "GET" and path == "/api/admin/users":
+                    q = (q1(query, "q") or "").strip()[:40]
+                    try:
+                        limit = int(q1(query, "limit") or "100")
+                    except ValueError:
+                        limit = 100
+                    limit = min(max(limit, 1), 200)
+                    return 200, admin_users_payload(conn, q, limit), {}
+                if method == "GET" and path == "/api/admin/suggestions":
+                    return 200, admin_suggestions_payload(conn, (q1(query, "status") or "all").strip()), {}
+                m = re.match(r"^/api/admin/suggestions/(\d+)/status$", path)
+                if m and method == "POST":
+                    if not isinstance(body, dict):
+                        return self._err(400, "invalid_json", "요청 형식이 올바르지 않아요.")
+                    status = body.get("status")
+                    if status not in ADMIN_STATUSES:
+                        return self._err(400, "validation", "상태 값이 올바르지 않아요.", {"fields": {"status": "상태 값이 올바르지 않아요."}})
+                    sid = int(m.group(1))
+                    row = one(conn, "SELECT id FROM sp_suggestions WHERE id = ?", (sid,))
+                    if not row:
+                        return self._err(404, "not_found", "제보를 찾을 수 없어요.")
+                    conn.execute("UPDATE sp_suggestions SET status = ? WHERE id = ?", (status, sid))
+                    conn.commit()
+                    label = ADMIN_STATUS_LABELS[status]
+                    return 200, {"ok": True, "id": sid, "status": status, "label": label, "message": f"제보 #{sid} 상태를 '{label}'(으)로 바꿨어요."}, {}
+            finally:
+                conn.close()
+        if path in ("/api/admin/me", "/api/admin/stats", "/api/admin/users", "/api/admin/suggestions") or path.startswith("/api/admin/suggestions/"):
+            return self._err(405, "method_not_allowed", "허용되지 않는 요청 방식이에요.")
+        return self._err(404, "not_found", "없는 관리자 API 주소예요.")
 
     # ── POST /api/scores ──
     def _create_score(self, body, client_ip):
@@ -868,6 +1229,11 @@ class Api:
                                 "correct = correct + excluded.correct, sessions = sessions + 1, updated_at = excluded.updated_at",
                                 (uid, lang, mode, g["answers"], g["correct"], now),
                             )
+                            conn2.execute(
+                                "INSERT INTO sp_daily_stats (day, lang, mode, answers, correct) VALUES (?, ?, ?, ?, ?) "
+                                "ON CONFLICT(day, lang, mode) DO UPDATE SET answers = answers + excluded.answers, correct = correct + excluded.correct",
+                                (today, lang, mode, g["answers"], g["correct"]),
+                            )
                     conn2.commit()
                     payload = progress_payload(conn2, user, lang)
                 finally:
@@ -958,6 +1324,8 @@ def make_handler(api: Api, public_dir: pathlib.Path):
             clean = parsed.path
             if clean in ("/privacy", "/privacy/"):
                 clean = "/privacy.html"
+            if clean in ("/admin", "/admin/"):
+                clean = "/admin.html"
             self.path = clean + (("?" + parsed.query) if parsed.query else "")
             return super().do_GET()
 
