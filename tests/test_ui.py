@@ -802,7 +802,7 @@ def test_admin_ui(browser):
         check("admin no ads ins", lpage.locator("ins.adsbygoogle").count() == 0)
         check("admin no adsense script", lpage.locator("script[src*='googlesyndication']").count() == 0)
         eq("admin robots meta", lpage.get_attribute('meta[name="robots"]', "content"), "noindex, nofollow")
-        lpage.screenshot(path=str(ATTACH_ADMIN / "spell-admin-login.png"))
+        lpage.screenshot(path=str(ATTACH_ADMIN / "spell-admin-local-login.png"))
         lctx.close()
 
         # 데스크톱
@@ -863,7 +863,7 @@ def test_admin_ui(browser):
             page.click("#csv-lang")
         check("admin csv lang filename", dll.value.suggested_filename.startswith("spell-language-stats-"), dll.value.suggested_filename)
         page.screenshot(path=str(SHOTS / "ui-admin-desktop.png"), full_page=True)
-        page.screenshot(path=str(ATTACH_ADMIN / "spell-admin-desktop.png"), full_page=True)
+        page.screenshot(path=str(ATTACH_ADMIN / "spell-admin-local-desktop.png"), full_page=True)
 
         # 회원 관리
         page.click("#admin-tabs [data-tab='users']")
@@ -935,7 +935,7 @@ def test_admin_ui(browser):
         eq("admin mobile daily rows", mpage.locator("#daily-tbody tr").count(), 14)
         eq("admin mobile overflow", overflow_x(mpage), 0)
         mpage.screenshot(path=str(SHOTS / "ui-admin-mobile.png"), full_page=True)
-        mpage.screenshot(path=str(ATTACH_ADMIN / "spell-admin-mobile.png"))
+        mpage.screenshot(path=str(ATTACH_ADMIN / "spell-admin-local-mobile.png"))
         eq("admin mobile console errors", merrs, [])
         mctx.close()
     finally:

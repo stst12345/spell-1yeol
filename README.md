@@ -160,7 +160,7 @@ LD_LIBRARY_PATH=/workspace/.libs/usr/lib/x86_64-linux-gnu python3 tests/test_ui.
 
 최종 결과: `test_core` **6,612 passed / 0 failed** · `test_api` **441 passed / 0 failed** · `test_ui` **294 passed / 0 failed**.
 
-관리자 스크린샷: `attachments/2026-12-31/spell-admin-login.png` · `spell-admin-desktop.png` · `spell-admin-mobile.png`
+관리자 스크린샷(로컬 테스트 데이터): `attachments/2026-12-31/spell-admin-local-login.png` · `spell-admin-local-desktop.png` · `spell-admin-local-mobile.png` · 라이브: `spell-admin-login.png` · `spell-admin-desktop.png` · `spell-admin-mobile.png`
 
 스크린샷:
 - 대표: `attachments/2026-12-26/spell-preview-desktop.png` · `attachments/2026-12-26/spell-preview-mobile.png`
